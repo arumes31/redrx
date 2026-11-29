@@ -64,12 +64,12 @@ The published image is pinned by digest, so you run exactly the build CI verifie
    ```
 2. Start the stack:
    ```bash
-   docker-compose up -d
+   docker compose -f docker-compose.ghcr.yml up -d
    ```
 
 ### Local Build
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 The application will boot and expose itself at `http://localhost:5000`.
 
@@ -97,12 +97,16 @@ sudo install -d -o 10001 -g 10001 -m 0750 /srv/redrx/data /srv/redrx/db
 
 Upgrades must also migrate an existing `blocklist_data` named volume once,
 before starting the new container. Refreshes create and rename temporary files
-in `/app/data`, so the mounted directory must be owned by UID/GID `10001:10001`
-(the service is `web` in `docker-compose.yml` and `app` in `docker-compose.ghcr.yml`):
+in `/app/data`, so the mounted directory must be owned by UID/GID `10001:10001`:
 
 ```bash
+# local build (docker-compose.yml, service "web")
 docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
   --entrypoint sh web -c 'chown -R 10001:10001 /app/data'
+
+# GHCR image (docker-compose.ghcr.yml, service "app")
+docker compose -f docker-compose.ghcr.yml run --rm --no-deps --user 0:0 --cap-add CHOWN \
+  --entrypoint sh app -c 'chown -R 10001:10001 /app/data'
 ```
 
 The GeoIP mount is read-only in the application container. If it is also a host
