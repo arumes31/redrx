@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="t d">
+  <title id="t">Redrx: self-hosted URL shortener</title>
+  <desc id="d">A long URL is shortened into a short redrx link, then screened, counted and redirected. Single Go binary.</desc>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="75%">
+      <stop offset="0%" stop-color="#1b2735"/>
+      <stop offset="100%" stop-color="#090a0f"/>
+    </radialGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#667eea"/>
+      <stop offset="100%" stop-color="#764ba2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="360" rx="24" fill="url(#bg)"/>
+
+  <!-- logo mark -->
+  <circle cx="132" cy="120" r="60" fill="url(#brand)"/>
+  <g transform="rotate(-45 132 120)" fill="none" stroke="#fff" stroke-width="8">
+    <rect x="94" y="106" width="44" height="28" rx="14"/>
+    <rect x="126" y="106" width="44" height="28" rx="14"/>
+  </g>
+
+  <text x="220" y="116" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="64" font-weight="700" fill="#ffffff">Redrx</text>
+  <text x="222" y="160" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="26" fill="#c3cbe8">Self-hosted URL shortener with built-in analytics and phishing defence</text>
+
+  <!-- long -> short -->
+  <rect x="72" y="214" width="560" height="64" rx="14" fill="#141a26" stroke="#2c3550"/>
+  <text x="96" y="255" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="20" fill="#8b93ad">https://example.com/a/very/long/path?utm=…</text>
+
+  <path d="M652 246h86" stroke="#6f63c6" stroke-width="6" stroke-linecap="round"/>
+  <path d="M724 232l16 14-16 14" fill="none" stroke="#764ba2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="760" y="214" width="368" height="64" rx="14" fill="url(#brand)"/>
+  <text x="944" y="256" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="28" font-weight="700" fill="#ffffff">redrx.eu/AbC123</text>
+
+  <text x="600" y="326" text-anchor="middle" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="20" fill="#8b93ad">Screened · Counted · Redirected  —  one static Go binary · PostgreSQL or SQLite · optional Redis</text>
+</svg>
