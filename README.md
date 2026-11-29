@@ -62,6 +62,7 @@ The published image is pinned by digest, so you run exactly the build CI verifie
          - DATABASE_URL=postgresql://redrx:${POSTGRES_PASSWORD:?}@db:5432/redrx_db
          - BASE_DOMAIN=short.yourdomain.com
    ```
+   The compose file also refuses to start without `POSTGRES_PASSWORD` and `REDIS_PASSWORD`; copy `example.env` to `.env` and set them (URL-safe, e.g. `openssl rand -hex 24`).
 2. Start the stack:
    ```bash
    docker compose -f docker-compose.ghcr.yml up -d

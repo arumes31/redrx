@@ -25,7 +25,7 @@
 
   <!-- long -> short -->
   <rect x="72" y="214" width="560" height="64" rx="14" fill="#141a26" stroke="#2c3550"/>
-  <text x="96" y="255" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="22" fill="#8b93ad">https://example.com/a/very/long/path?utm=…</text>
+  <text x="96" y="255" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="20" fill="#8b93ad">https://example.com/a/very/long/path?utm=…</text>
 
   <path d="M652 246h86" stroke="#6f63c6" stroke-width="6" stroke-linecap="round"/>
   <path d="M724 232l16 14-16 14" fill="none" stroke="#764ba2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
