@@ -1,37 +1,32 @@
 <p align="center">
-  <img src="internal/web/static/img/logo.png" alt="Redrx Logo" width="120" />
-</p>
-
-<h1 align="center">Redrx</h1>
-
-<p align="center">
-  A modern, high-performance, and feature-rich self-hosted URL shortener written in Go, backed by PostgreSQL or SQLite with optional Redis. It features a stunning dark UI with interactive animations, robust security protocols, and real-time geographical analytics — shipped as a single static binary.
+  <img src="./assets/readme/hero.svg" width="100%" alt="Redrx turns a long URL into a short link that is screened, counted and redirected">
 </p>
 
 <p align="center">
-  <a href="https://redrx.eu"><b>Live Demo: redrx.eu</b></a>
+  <a href="https://github.com/arumes31/redrx/actions/workflows/docker-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/arumes31/redrx/docker-build.yml?branch=main&style=flat-square&logo=github&label=build" alt="Build status"></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/arumes31/redrx?style=flat-square&logo=go" alt="Go version">
+  <img src="https://img.shields.io/badge/security-gosec%20%7C%20govulncheck%20%7C%20CodeQL-yellow?style=flat-square" alt="Security scanning">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/arumes31/redrx?style=flat-square" alt="License"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/actions/workflow/status/arumes31/redrx/docker-build.yml?branch=main&style=for-the-badge&logo=github&color=vibrant" alt="Build Status" />
-  <img src="https://img.shields.io/badge/go-1.27.3-00ADD8?style=for-the-badge&logo=go" alt="Go Version" />
-  <img src="https://img.shields.io/badge/security-gosec%20%7C%20govulncheck-yellow?style=for-the-badge&logo=securityscorecard" alt="Security Scanning" />
-  <img src="https://img.shields.io/badge/dependencies-up%20to%20date-brightgreen?style=for-the-badge&logo=dependabot" alt="Dependabot" />
-  <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="License MIT" />
+  <b><a href="https://redrx.eu">Live demo: redrx.eu</a></b> · <a href="#-quick-start-docker">Quick start</a> · <a href="#-rest-api">API</a> · <a href="#-configuration">Configuration</a>
 </p>
+
+**Redrx** is a self-hosted URL shortener written in Go. It ships as one ~25 MB static binary, stores links in PostgreSQL or SQLite, and uses Redis when you have it. Every redirect is checked against phishing feeds at click time, so a link whose destination turns malicious later stops working on its own.
 
 ---
 
-## 📖 Table of Contents
+## 📖 Contents
 
-1. [✨ Features](#-features)
-2. [🏗️ Redirection & Security Flow](#️-redirection--security-flow)
-3. [🛠️ Tech Stack](#️-tech-stack)
-4. [🚀 Quick Start (Docker)](#-quick-start-docker)
-5. [💻 Local Development Setup](#-local-development-setup)
-6. [🔧 Configuration & Environment Variables](#-configuration--environment-variables)
-7. [🔌 REST API Documentation](#-rest-api-documentation)
-8. [🛡️ Security and Hardening](#️-security-and-hardening)
+- [✨ Features](#-features)
+- [🚀 Quick Start (Docker)](#-quick-start-docker)
+- [🏗️ How a Redirect Works](#️-how-a-redirect-works)
+- [🛠️ Tech Stack](#️-tech-stack)
+- [💻 Local Development](#-local-development)
+- [🔧 Configuration](#-configuration)
+- [🔌 REST API](#-rest-api)
+- [🛡️ Security and Hardening](#️-security-and-hardening)
 
 ---
 
@@ -49,7 +44,77 @@
 
 ---
 
-## 🏗️ Redirection & Security Flow
+## 🚀 Quick Start (Docker)
+
+The published image is pinned by digest, so you run exactly the build CI verified.
+
+### Using GHCR Image (Recommended)
+
+1. Use `docker-compose.ghcr.yml` as your template:
+   ```yaml
+   services:
+     app:
+       image: ghcr.io/arumes31/redrx:latest@sha256:0e2de80198eda6ed1b5b601d4def4dff4ce5e47c6051a81876a4ed7b5addcbc5
+       ports:
+         - "5000:5000"
+       environment:
+         - SECRET_KEY=${SECRET_KEY:?generate with openssl rand -hex 32}
+         - DATABASE_URL=postgresql://redrx:${POSTGRES_PASSWORD:?}@db:5432/redrx_db
+         - BASE_DOMAIN=short.yourdomain.com
+   ```
+2. Start the stack:
+   ```bash
+   docker-compose up -d
+   ```
+
+### Local Build
+```bash
+docker-compose up --build
+```
+The application will boot and expose itself at `http://localhost:5000`.
+
+<details>
+<summary><b>Existing Linux bind mounts and upgrades</b></summary>
+
+The application container runs as UID/GID `10001:10001`; it does not support
+`PUID` or `PGID` overrides. A bind mount hides the ownership prepared in the
+image, so existing host directories mounted at `/app/data` or `/app/db` must be
+writable by that UID before the container starts:
+
+```bash
+sudo chown -R 10001:10001 /srv/redrx/data /srv/redrx/db
+sudo find /srv/redrx/data /srv/redrx/db -type d -exec chmod 0750 {} \;
+sudo find /srv/redrx/data /srv/redrx/db -type f -exec chmod 0640 {} \;
+```
+
+Use only the paths you actually bind mount; `/app/db` is needed for SQLite, not
+the PostgreSQL setup in the supplied Compose files. Create new directories with
+the correct ownership so Docker does not create them as root:
+
+```bash
+sudo install -d -o 10001 -g 10001 -m 0750 /srv/redrx/data /srv/redrx/db
+```
+
+Upgrades must also migrate an existing `blocklist_data` named volume once,
+before starting the new container. Refreshes create and rename temporary files
+in `/app/data`, so the mounted directory must be owned by UID/GID `10001:10001`
+(the service is `web` in `docker-compose.yml` and `app` in `docker-compose.ghcr.yml`):
+
+```bash
+docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
+  --entrypoint sh web -c 'chown -R 10001:10001 /app/data'
+```
+
+The GeoIP mount is read-only in the application container. If it is also a host
+bind mount, its directories need execute/read permission and its database files
+need read permission for UID `10001`; keep ownership with the GeoIP updater
+instead of changing it to the application user.
+
+</details>
+
+---
+
+## 🏗️ How a Redirect Works
 
 Every link request undergoes security screening and database optimization before resolving:
 
@@ -84,7 +149,7 @@ The destination is re-checked against the blocklist on every request, not only a
 
 ## 🛠️ Tech Stack
 
-*   **Core Backend:** Go 1.27.3, standard-library `net/http` routing and `html/template` rendering — no web framework
+*   **Core Backend:** Go 1.27.4, standard-library `net/http` routing and `html/template` rendering — no web framework
 *   **Data Processing:** PostgreSQL via `pgx` (robust relational store), Redis (shared rate limiting & geo cache), SQLite via the pure-Go `modernc.org/sqlite` driver (resilient local fallback, no cgo)
 *   **Geo-Location Engine:** MaxMind GeoLite2 country mapping with a Redis-backed lookup cache
 *   **Real-time Metrics:** Integrated Prometheus endpoint handler on `/metrics` (requires `METRICS_TOKEN`, or the explicit `METRICS_PUBLIC=true` opt-in)
@@ -108,75 +173,9 @@ internal/web/         HTTP handlers, middleware, templates and static assets
 
 ---
 
-## 🚀 Quick Start (Docker)
+## 💻 Local Development
 
-Ensure safe execution by loading our production-ready image verified with strict security hashes:
-
-### Using GHCR Image (Recommended)
-
-1. Use `docker-compose.ghcr.yml` as your template:
-   ```yaml
-   services:
-     app:
-       image: ghcr.io/arumes31/redrx:latest@sha256:0e2de80198eda6ed1b5b601d4def4dff4ce5e47c6051a81876a4ed7b5addcbc5
-       ports:
-         - "5000:5000"
-       environment:
-         - SECRET_KEY=${SECRET_KEY:?generate with openssl rand -hex 32}
-         - DATABASE_URL=postgresql://redrx:${POSTGRES_PASSWORD:?}@db:5432/redrx_db
-         - BASE_DOMAIN=short.yourdomain.com
-   ```
-2. Start the stack:
-   ```bash
-   docker-compose up -d
-   ```
-
-### Local Build
-```bash
-docker-compose up --build
-```
-The application will boot and expose itself at `http://localhost:5000`.
-
-### Existing Linux Bind Mounts
-
-The application container runs as UID/GID `10001:10001`; it does not support
-`PUID` or `PGID` overrides. A bind mount hides the ownership prepared in the
-image, so existing host directories mounted at `/app/data` or `/app/db` must be
-writable by that UID before the container starts:
-
-Upgrades must also migrate an existing `blocklist_data` named volume once,
-before starting the new container. Refreshes create and rename temporary files
-in `/app/data`, so the mounted directory must be owned by UID/GID `10001:10001`:
-
-```bash
-docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
-  --entrypoint sh web -c 'chown -R 10001:10001 /app/data'
-```
-
-```bash
-sudo chown -R 10001:10001 /srv/redrx/data /srv/redrx/db
-sudo find /srv/redrx/data /srv/redrx/db -type d -exec chmod 0750 {} \;
-sudo find /srv/redrx/data /srv/redrx/db -type f -exec chmod 0640 {} \;
-```
-
-Use only the paths you actually bind mount; `/app/db` is needed for SQLite, not
-the PostgreSQL setup in the supplied Compose files. Create new directories with
-the correct ownership so Docker does not create them as root:
-
-```bash
-sudo install -d -o 10001 -g 10001 -m 0750 /srv/redrx/data /srv/redrx/db
-```
-
-The GeoIP mount is read-only in the application container. If it is also a host
-bind mount, its directories need execute/read permission and its database files
-need read permission for UID `10001`; keep ownership with the GeoIP updater
-instead of changing it to the application user.
-
----
-
-## 💻 Local Development Setup
-
-Requires Go 1.27.3 or newer, the minimum declared by the `go` directive in `go.mod`. Dependencies are pinned in `go.mod` and checksum-verified through `go.sum`.
+Requires Go 1.27.4 or newer, the minimum declared by the `go` directive in `go.mod`. Dependencies are pinned in `go.mod` and checksum-verified through `go.sum`.
 
 ### 1. Build
 
@@ -216,7 +215,7 @@ The suite includes a committed SQLite fixture written by the previous Python app
 
 ---
 
-## 🔧 Configuration & Environment Variables
+## 🔧 Configuration
 
 | Category | Variable | Default | Description |
 |----------|----------|---------|-------------|
@@ -290,7 +289,7 @@ Rate limits use the same syntax as before (`"200 per day;50 per hour"`, `"10 per
 
 ---
 
-## 🔌 REST API Documentation
+## 🔌 REST API
 
 For the full detailed documentation including parameter tables and system metrics, visit the `/api-docs` page on your running Redrx instance.
 
@@ -302,6 +301,9 @@ X-API-KEY: your_api_key_here
 
 ### Shorten a URL
 `POST /api/v1/shorten`
+
+<details>
+<summary>Request and response</summary>
 
 **Payload:**
 ```json
@@ -338,9 +340,13 @@ X-API-KEY: your_api_key_here
   "stats_enabled": true
 }
 ```
+</details>
 
 ### Query Link Information
 `GET /api/v1/<short_code>`
+
+<details>
+<summary>Response</summary>
 
 **Response (200 OK):**
 ```json
@@ -362,6 +368,7 @@ X-API-KEY: your_api_key_here
   "active": true
 }
 ```
+</details>
 
 ---
 
