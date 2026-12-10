@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 )
 
 const userColumns = `id, username, email, password_hash, COALESCE(api_key, ''),
@@ -96,10 +98,21 @@ func (d *DB) CreateUser(ctx context.Context, u *User) error {
 		apiKey = u.APIKey
 	}
 
-	const q = `INSERT INTO users (username, email, password_hash, api_key, created_at)
-	           VALUES (?, ?, ?, ?, ?)`
+	// Start from a random epoch rather than zero. SQLite tables created by the
+	// legacy deployment lack AUTOINCREMENT and hand a deleted account's id to the
+	// next registration; with every account starting at zero, a cookie kept from
+	// the deleted account would be a valid session for the new one. The range
+	// leaves room for increments in a 32-bit column.
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<30))
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	u.SessionEpoch = n.Int64() + 1
 
-	id, err := d.insertReturningID(ctx, q, "users", u.Username, u.Email, u.PasswordHash, apiKey, createdAt)
+	const q = `INSERT INTO users (username, email, password_hash, api_key, created_at, session_epoch)
+	           VALUES (?, ?, ?, ?, ?, ?)`
+
+	id, err := d.insertReturningID(ctx, q, "users", u.Username, u.Email, u.PasswordHash, apiKey, createdAt, u.SessionEpoch)
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}

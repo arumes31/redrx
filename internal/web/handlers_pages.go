@@ -882,17 +882,23 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.acceptableURL(in.LongURL) {
+	// A destination left as it was only has to pass the blocklist, so a link
+	// stored before the stricter creation rules can still have its other
+	// settings edited.
+	allowed := func(target, stored string) bool {
+		return s.acceptableURL(target) || (target == stored && s.safety.IsSafeURL(target))
+	}
+	if !allowed(in.LongURL, link.LongURL) {
 		form.Errors.add("long_url", "That destination URL is blocked or invalid.")
 		renderForm()
 		return
 	}
-	if in.IOSTargetURL != "" && !s.acceptableURL(in.IOSTargetURL) {
+	if in.IOSTargetURL != "" && !allowed(in.IOSTargetURL, link.IOSTargetURL) {
 		form.Errors.add("ios_target_url", "iOS target URL is blocked or invalid.")
 		renderForm()
 		return
 	}
-	if in.AndroidTargetURL != "" && !s.acceptableURL(in.AndroidTargetURL) {
+	if in.AndroidTargetURL != "" && !allowed(in.AndroidTargetURL, link.AndroidTargetURL) {
 		form.Errors.add("android_target_url", "Android target URL is blocked or invalid.")
 		renderForm()
 		return

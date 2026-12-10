@@ -142,9 +142,9 @@ func (s *Server) recordClick(r *http.Request, link *store.URL, ua useragent.User
 
 	// Only the referring site is kept. The full URL can carry another site's
 	// search terms, tokens or account paths, none of which the stats need.
-	referrer := hostOf(r.Referer())
-	if referrer == "" {
-		referrer = "Direct"
+	referrer := "Direct"
+	if u, err := url.Parse(r.Referer()); err == nil && u.Host != "" {
+		referrer = u.Host
 	}
 
 	// Truncate to the column widths the schema declares. A crafted or unusual
@@ -197,7 +197,9 @@ func (s *Server) handleLinkAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The route's limit is per client IP. A guessing run spread over many
-	// addresses needs a ceiling per link as well, as login has per account.
+	// addresses needs a ceiling per link as well. The default sits above what
+	// one address can send through the per-IP limit, so a single client cannot
+	// spend it and lock the link for everyone.
 	if !s.allowKeyed(w, r, "link_password", strconv.FormatInt(link.ID, 10), s.limits.LinkPassword) {
 		return
 	}

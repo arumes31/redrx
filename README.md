@@ -256,7 +256,7 @@ All settings are environment variables. `example.env` lists them with comments.
 | **Limits** | `RATELIMIT_AUTH` | `10 per minute` | Rate limit for general authentication endpoints. |
 | **Limits** | `RATELIMIT_LOGIN` | `10 per minute` | Per-IP budget for login attempts. |
 | **Limits** | `RATELIMIT_LOGIN_ACCOUNT` | `20 per hour` | Per-account budget for the password and TOTP login steps, and for the password re-checks on API-key regeneration and 2FA setup/removal, in addition to the per-IP limits. |
-| **Limits** | `RATELIMIT_LINK_PASSWORD` | `100 per hour` | Per-link budget for password attempts on a protected link, in addition to the per-IP `RATELIMIT_AUTH`. It counts every attempt, so raise it for a link many people unlock within one hour. |
+| **Limits** | `RATELIMIT_LINK_PASSWORD` | `1000 per hour` | Per-link budget for password attempts on a protected link, counted over all addresses, in addition to the per-IP `RATELIMIT_AUTH`. Keep it above what one address can send under `RATELIMIT_AUTH` (600 an hour by default), or a single client can lock a link for everyone. |
 | **Limits** | `RATELIMIT_REGISTER` | `5 per hour` | Rate limit for new user registrations. |
 | **Access** | `DISABLE_ANONYMOUS_CREATE` | `false` | When true, only authenticated users can shorten links. |
 | **Access** | `DISABLE_REGISTRATION` | `false` | When true, public registration routes are disabled. |
@@ -391,11 +391,11 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 **What the application enforces**
 
-- **Sessions:** HMAC-SHA256 signed cookies, `HttpOnly`, `SameSite=Lax`, `Secure` outside debug, 30-day lifetime. Logout revokes the session id server-side; changing the password or the 2FA state signs out every other session.
+- **Sessions:** new accounts start from a random session epoch, so a cookie from a deleted account never fits a later one. HMAC-SHA256 signed cookies, `HttpOnly`, `SameSite=Lax`, `Secure` outside debug, 30-day lifetime. Logout revokes the session id server-side; changing the password or the 2FA state signs out every other session.
 - **CSRF:** a per-session token is required on every state-changing request and rotated on login. The JSON API is authenticated by the `X-API-KEY` header only, never by cookie.
 - **Passwords:** scrypt (N=32768, r=8, p=1), at least 8 characters, constant-time comparison, and a dummy hash for unknown users so login timing does not reveal which accounts exist. Legacy hashes are upgraded on login.
 - **Sensitive changes need the password again** (and a 2FA code when enabled): API-key regeneration, 2FA setup and removal, password change, account deletion.
-- **Rate limits:** per IP on every route, plus per account on login, TOTP and re-authentication, and per link on link passwords. Limiter keys are hashed, so oversized input cannot grow the counter store.
+- **Rate limits:** per IP on every route except logout, `/health`, `/metrics`, `robots.txt` and `sitemap.xml`, plus per account on login, TOTP and re-authentication, and per link on link passwords. Keys built from user input are hashed, so oversized input cannot grow the counter store.
 - **Input handling:** destinations must be absolute `http(s)` URLs of at most 4096 bytes without embedded credentials; request bodies are capped at 1 MB; uploaded logos are size-checked before decoding; SQL is parameterised throughout; templates are auto-escaped; CSV exports neutralise spreadsheet formulas.
 - **HTTP headers:** a Content-Security-Policy limited to the instance's own origin (`form-action`, `frame-ancestors`, `base-uri` and `object-src` included), HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`. Pages rendered for a signed-in user are sent `no-store`.
 - **Privacy:** client IPs are truncated to two octets (IPv4) or two groups (IPv6) before storage, only the host of a referrer is kept, `DNT: 1` is honoured, `CLICK_RETENTION_DAYS` bounds how long clicks are kept, and `ANONYMIZE_LOGS` masks addresses in logs. Users can delete their account with all links and click records.

@@ -261,18 +261,19 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 // and signs out every other session, locking out whoever knew the old one.
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	user, sess := userFrom(r), sessionFrom(r)
+	// Checked before reauthentication, which spends a one-time code.
+	newPassword := r.PostFormValue("new_password")
+	if msg := passwordProblem(newPassword); msg != "" {
+		sess.AddFlash("danger", "New password: "+msg)
+		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		return
+	}
 	switch s.reauthenticate(w, r, user.ID) {
 	case reauthOK:
 	case reauthFailed:
 		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
 		return
 	default:
-		return
-	}
-	newPassword := r.PostFormValue("new_password")
-	if msg := passwordProblem(newPassword); msg != "" {
-		sess.AddFlash("danger", "New password: "+msg)
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
 		return
 	}
 	hash, err := security.GeneratePasswordHash(newPassword)

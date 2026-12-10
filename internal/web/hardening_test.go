@@ -130,6 +130,15 @@ func TestLinkPasswordIsLimitedPerLink(t *testing.T) {
 	if codes[0] != http.StatusOK || codes[1] != http.StatusOK || codes[2] != http.StatusTooManyRequests {
 		t.Errorf("link password attempts from three IPs = %v, want [200 200 429]", codes)
 	}
+
+	// The budget belongs to one link, not to all of them.
+	if err := db.CreateURL(context.Background(), &store.URL{ShortCode: "GUARD3",
+		LongURL: "https://protected.example.com/", PasswordHash: hash, IsEnabled: true}); err != nil {
+		t.Fatalf("CreateURL: %v", err)
+	}
+	if code := postForm(t, srv, "/link-auth/GUARD3", cookie, form, "192.0.2.4:1000").Code; code != http.StatusOK {
+		t.Errorf("a different link was throttled (%d)", code)
+	}
 }
 
 // keyRecorder notes the longest key the limiter stores.
@@ -214,6 +223,22 @@ func TestDeleteAccountErasesItsData(t *testing.T) {
 		t.Fatalf("RecordClick: %v", err)
 	}
 
+	// Someone else's data, which must survive.
+	other := &store.User{Username: "dave", Email: "dave@example.com", PasswordHash: user.PasswordHash}
+	if err := db.CreateUser(ctx, other); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if other.SessionEpoch == 0 {
+		t.Error("a new account starts at session epoch 0, so a deleted account's cookie could fit it")
+	}
+	theirs := &store.URL{UserID: &other.ID, ShortCode: "THEIRS", LongURL: "https://theirs.example.com/", IsEnabled: true}
+	if err := db.CreateURL(ctx, theirs); err != nil {
+		t.Fatalf("CreateURL: %v", err)
+	}
+	if err := db.RecordClick(ctx, &store.Click{URLID: theirs.ID}); err != nil {
+		t.Fatalf("RecordClick: %v", err)
+	}
+
 	cookie := login(t, srv, "alice", "alice-password")
 	page := getWithCookie(t, srv, "/settings/security", cookie)
 	cookie = sessionCookieOr(page.Result(), cookie)
@@ -241,5 +266,16 @@ func TestDeleteAccountErasesItsData(t *testing.T) {
 	}
 	if code := getWithCookie(t, srv, "/dashboard", cookie).Code; code != http.StatusSeeOther {
 		t.Errorf("deleted account's cookie still reaches the dashboard (%d)", code)
+	}
+	if kept, err := db.RecentClicks(ctx, theirs.ID, 5); err != nil || len(kept) != 1 {
+		t.Errorf("another account's clicks after the deletion = %d (%v), want 1", len(kept), err)
+	}
+
+	// Retention removes only what is older than the cutoff.
+	if n, err := db.PurgeClicksBefore(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {
+		t.Errorf("purge of a fresh click removed %d (%v), want 0", n, err)
+	}
+	if n, err := db.PurgeClicksBefore(ctx, time.Now().Add(time.Hour)); err != nil || n == 0 {
+		t.Errorf("purge past the click removed %d (%v), want at least 1", n, err)
 	}
 }
