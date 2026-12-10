@@ -125,6 +125,38 @@ func (d *DB) BumpSessionEpoch(ctx context.Context, userID int64) (int64, error) 
 	return epoch, err
 }
 
+// ChangePassword stores a new password hash and revokes every existing session
+// in the same statement, so a session opened with the old password cannot
+// outlive it.
+func (d *DB) ChangePassword(ctx context.Context, userID int64, hash string) error {
+	_, err := d.Exec(ctx,
+		"UPDATE users SET password_hash = ?, session_epoch = COALESCE(session_epoch, 0) + 1 WHERE id = ?",
+		hash, userID)
+	return err
+}
+
+// DeleteUser erases an account with its links, their click history and its
+// recovery codes in one transaction. The API key and every session go with the
+// row.
+func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		"DELETE FROM clicks WHERE url_id IN (SELECT id FROM urls WHERE user_id = ?)",
+		"DELETE FROM urls WHERE user_id = ?",
+		"DELETE FROM recovery_codes WHERE user_id = ?",
+		"DELETE FROM users WHERE id = ?",
+	} {
+		if _, err := tx.ExecContext(ctx, d.rebind(q), userID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // ConsumeTOTPStep records a successfully verified TOTP time-step. It reports
 // false when that step (or a later one) was already used, so one code cannot
 // complete two logins. The conditional UPDATE makes it race-free.

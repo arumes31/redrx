@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -375,14 +376,33 @@ func (f *RegisterForm) Validate(password string) bool {
 	f.Errors = errorMap{}
 	if n := len([]rune(f.Username)); n < 4 || n > 20 {
 		f.Errors.add("username", "Field must be between 4 and 20 characters long.")
+	} else if !validUsername.MatchString(f.Username) {
+		// Letters and digits of any script, but no spaces, control or invisible
+		// characters: those make one name render exactly like another.
+		f.Errors.add("username", "Use only letters, digits, dots, hyphens and underscores.")
 	}
-	if !looksLikeEmail(f.Email) {
+	// 120 is the column width; Postgres rejects anything longer outright.
+	if !looksLikeEmail(f.Email) || len(f.Email) > 120 {
 		f.Errors.add("email", "Invalid email address.")
 	}
-	if len(password) < 6 {
-		f.Errors.add("password", "Field must be at least 6 characters long.")
+	if msg := passwordProblem(password); msg != "" {
+		f.Errors.add("password", msg)
 	}
 	return !f.Errors.any()
+}
+
+var validUsername = regexp.MustCompile(`^[\p{L}\p{N}._-]+$`)
+
+// passwordProblem returns why a new account password is unacceptable, or "".
+// The ceiling only keeps one request from hashing a megabyte of input.
+func passwordProblem(password string) string {
+	switch n := len(password); {
+	case n < 8:
+		return "Field must be at least 8 characters long."
+	case n > 1024:
+		return "Field must be at most 1024 characters long."
+	}
+	return ""
 }
 
 // checkboxChecked reports whether an HTML checkbox was submitted. Unchecked

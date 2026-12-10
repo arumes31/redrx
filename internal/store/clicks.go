@@ -37,6 +37,16 @@ func (d *DB) RecordClick(ctx context.Context, c *Click) error {
 	return tx.Commit()
 }
 
+// PurgeClicksBefore deletes click rows older than cutoff and reports how many.
+// The per-link counter is an aggregate and is left as it is.
+func (d *DB) PurgeClicksBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := d.Exec(ctx, "DELETE FROM clicks WHERE timestamp < ?", NewTime(d.dialect, cutoff))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // RecentClicks returns the newest clicks for a link.
 func (d *DB) RecentClicks(ctx context.Context, urlID int64, limit int) ([]*Click, error) {
 	rows, err := d.Query(ctx,

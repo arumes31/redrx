@@ -45,6 +45,9 @@ type limits struct {
 	// LoginAccount is applied per target account on the password and TOTP
 	// login steps, on top of the per-IP Login and Auth limits.
 	LoginAccount ratelimit.Rules
+	// LinkPassword is applied per protected link on its unlock form, on top of
+	// the per-IP Auth limit.
+	LinkPassword ratelimit.Rules
 	Register     ratelimit.Rules
 	Auth         ratelimit.Rules
 	API          ratelimit.Rules
@@ -98,6 +101,7 @@ func NewServer(opts Options) (*Server, error) {
 		Default:      ratelimit.MustParse(s.cfg.RateLimitDefault),
 		Login:        ratelimit.MustParse(s.cfg.RateLimitLogin),
 		LoginAccount: ratelimit.MustParse(s.cfg.RateLimitLoginAccount),
+		LinkPassword: ratelimit.MustParse(s.cfg.RateLimitLinkPassword),
 		Register:     ratelimit.MustParse(s.cfg.RateLimitRegister),
 		Auth:         ratelimit.MustParse(s.cfg.RateLimitAuth),
 		API:          ratelimit.MustParse(s.cfg.RateLimitAPI),
@@ -162,6 +166,8 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.Handle("POST /settings/totp/disable", s.limit("totp_disable", s.limits.Auth, s.requireLogin(s.handleTOTPDisable)))
 	// Its own scope: regenerating a key is unrelated to unlocking a link, and
 	// the two shared the "auth" counter before.
+	mux.Handle("POST /settings/password", s.limit("password_change", s.limits.Auth, s.requireLogin(s.handleChangePassword)))
+	mux.Handle("POST /settings/delete-account", s.limit("delete_account", s.limits.Auth, s.requireLogin(s.handleDeleteAccount)))
 	mux.Handle("POST /regenerate-api-key", s.limit("regen_key", s.limits.Auth, s.requireLogin(s.handleRegenerateAPIKey)))
 	mux.Handle("POST /toggle-status/{code}", s.limit("dashboard", s.limits.Dashboard, s.requireLogin(s.handleToggleStatus)))
 	mux.Handle("POST /publish/{code}", s.limit("dashboard", s.limits.Dashboard, s.requireLogin(s.handlePublish)))

@@ -69,6 +69,7 @@ func (s *Server) handleTOTPLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !valid {
+		s.audit(r, "login_totp_failed", user.ID)
 		data := s.newPageData(r)
 		errs := errorMap{}
 		errs.add("code", "Enter a valid authenticator or unused recovery code.")
@@ -82,6 +83,7 @@ func (s *Server) handleTOTPLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
 	}
+	s.audit(r, "login", user.ID)
 	if isSafeRedirect(pending.Next) {
 		http.Redirect(w, r, pending.Next, http.StatusSeeOther) // #nosec G710 -- validated by isSafeRedirect
 		return
@@ -213,6 +215,7 @@ func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	if err := s.relogin(r, user.ID); err != nil {
 		s.log.Error("refresh session after enabling TOTP", "user", user.ID, "error", err)
 	}
+	s.audit(r, "totp_enabled", user.ID)
 	user.TOTPEnabled = true
 	data := s.newPageData(r)
 	data.User = user
@@ -249,8 +252,73 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	if err := s.relogin(r, user.ID); err != nil {
 		s.log.Error("refresh session after disabling TOTP", "user", user.ID, "error", err)
 	}
+	s.audit(r, "totp_disabled", user.ID)
 	sessionFrom(r).AddFlash("success", "Two-factor authentication disabled.")
 	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+}
+
+// handleChangePassword replaces the account password after reauthentication
+// and signs out every other session, locking out whoever knew the old one.
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	user, sess := userFrom(r), sessionFrom(r)
+	switch s.reauthenticate(w, r, user.ID) {
+	case reauthOK:
+	case reauthFailed:
+		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		return
+	default:
+		return
+	}
+	newPassword := r.PostFormValue("new_password")
+	if msg := passwordProblem(newPassword); msg != "" {
+		sess.AddFlash("danger", "New password: "+msg)
+		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		return
+	}
+	hash, err := security.GeneratePasswordHash(newPassword)
+	if err == nil {
+		err = s.db.ChangePassword(r.Context(), user.ID, hash)
+	}
+	if err != nil {
+		s.log.Error("change password", "user", user.ID, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError)
+		return
+	}
+	if err := s.relogin(r, user.ID); err != nil {
+		s.log.Error("refresh session after password change", "user", user.ID, "error", err)
+	}
+	s.audit(r, "password_changed", user.ID)
+	sess.AddFlash("success", "Password changed. Your other sessions were signed out.")
+	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+}
+
+// handleDeleteAccount erases the account, its links and their analytics after
+// reauthentication.
+func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	user, sess := userFrom(r), sessionFrom(r)
+	switch s.reauthenticate(w, r, user.ID) {
+	case reauthOK:
+	case reauthFailed:
+		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		return
+	default:
+		return
+	}
+	if err := s.db.DeleteUser(r.Context(), user.ID); err != nil {
+		s.log.Error("delete account", "user", user.ID, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError)
+		return
+	}
+	s.audit(r, "account_deleted", user.ID)
+	sess.Logout()
+	sess.AddFlash("info", "Your account, its links and their statistics were deleted.")
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// audit records a security-relevant account event. ANONYMIZE_LOGS masks the
+// address like any other.
+func (s *Server) audit(r *http.Request, event string, userID int64) {
+	s.log.Info("audit", "event", event, "user", userID, "ip", s.geo.ClientIP(r))
 }
 
 // reauthResult is the outcome of reauthenticate.
@@ -284,6 +352,7 @@ func (s *Server) reauthenticate(w http.ResponseWriter, r *http.Request, userID i
 		return reauthHandled
 	}
 	if !security.CheckPasswordHash(user.PasswordHash, r.PostFormValue("password")) {
+		s.audit(r, "reauth_failed", userID)
 		sessionFrom(r).AddFlash("danger", "The password was incorrect.")
 		return reauthFailed
 	}
@@ -297,6 +366,7 @@ func (s *Server) reauthenticate(w http.ResponseWriter, r *http.Request, userID i
 		return reauthHandled
 	}
 	if !valid {
+		s.audit(r, "reauth_failed", userID)
 		sessionFrom(r).AddFlash("danger", "The authenticator or recovery code was invalid.")
 		return reauthFailed
 	}

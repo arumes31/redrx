@@ -48,7 +48,10 @@ type Config struct {
 	EnableConsentBanner    bool
 	HonorDoNotTrack        bool
 	AnonymousPoWDifficulty int
-	SEODomain              string
+	// ClickRetentionDays deletes click analytics older than this many days.
+	// Zero keeps them until their link is deleted.
+	ClickRetentionDays int
+	SEODomain          string
 
 	RateLimitDefault    string
 	RateLimitStorageURI string
@@ -56,6 +59,9 @@ type Config struct {
 	// RateLimitLoginAccount is the per-account login budget, applied in
 	// addition to the per-IP RateLimitLogin.
 	RateLimitLoginAccount string
+	// RateLimitLinkPassword is the per-link budget for password attempts on a
+	// protected link, in addition to the per-IP RateLimitAuth.
+	RateLimitLinkPassword string
 	RateLimitRegister     string
 	RateLimitAuth         string
 	RateLimitAPI          string
@@ -233,12 +239,14 @@ func Load() (*Config, error) {
 		EnableConsentBanner:    envBool("ENABLE_CONSENT_BANNER", false),
 		HonorDoNotTrack:        envBool("HONOR_DO_NOT_TRACK", true),
 		AnonymousPoWDifficulty: envInt("ANONYMOUS_POW_DIFFICULTY", 16),
+		ClickRetentionDays:     max(envInt("CLICK_RETENTION_DAYS", 0), 0),
 		SEODomain:              env("SEO_DOMAIN", "redrx.eu"),
 
 		RateLimitDefault:      env("RATELIMIT_DEFAULT", "200 per day;50 per hour"),
 		RateLimitStorageURI:   env("RATELIMIT_STORAGE_URL", "memory://"),
 		RateLimitLogin:        env("RATELIMIT_LOGIN", "10 per minute"),
 		RateLimitLoginAccount: env("RATELIMIT_LOGIN_ACCOUNT", "20 per hour"),
+		RateLimitLinkPassword: env("RATELIMIT_LINK_PASSWORD", "100 per hour"),
 		RateLimitRegister:     env("RATELIMIT_REGISTER", "5 per hour"),
 		RateLimitAuth:         env("RATELIMIT_AUTH", "10 per minute"),
 		RateLimitAPI:          env("RATELIMIT_API", "60 per minute"),

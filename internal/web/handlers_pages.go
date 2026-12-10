@@ -1,7 +1,9 @@
 package web
 
 import (
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"math"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/arumes31/redrx/internal/qr"
+	"github.com/arumes31/redrx/internal/ratelimit"
 	"github.com/arumes31/redrx/internal/security"
 	"github.com/arumes31/redrx/internal/session"
 	"github.com/arumes31/redrx/internal/shortcode"
@@ -76,25 +79,25 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.safety.IsSafeURL(in.LongURL) {
+	if !s.acceptableURL(in.LongURL) {
 		sess.AddFlash("danger", "That destination URL is blocked for safety reasons.")
 		data.Flashes = sess.TakeFlashes()
 		renderIndex()
 		return
 	}
 	for _, t := range in.RotateTargets {
-		if !s.safety.IsSafeURL(t) {
+		if !s.acceptableURL(t) {
 			form.Errors.add("rotate_targets", "One or more rotate target URLs are blocked or invalid.")
 			renderIndex()
 			return
 		}
 	}
-	if in.IOSTargetURL != "" && !s.safety.IsSafeURL(in.IOSTargetURL) {
+	if in.IOSTargetURL != "" && !s.acceptableURL(in.IOSTargetURL) {
 		form.Errors.add("ios_target_url", "iOS target URL is blocked or invalid.")
 		renderIndex()
 		return
 	}
-	if in.AndroidTargetURL != "" && !s.safety.IsSafeURL(in.AndroidTargetURL) {
+	if in.AndroidTargetURL != "" && !s.acceptableURL(in.AndroidTargetURL) {
 		form.Errors.add("android_target_url", "Android target URL is blocked or invalid.")
 		renderIndex()
 		return
@@ -217,6 +220,26 @@ func (s *Server) renderQRForForm(r *http.Request, shortURL string, form *Shorten
 	return qr.DataURLPayload(shortURL, opts)
 }
 
+// maxURLLen bounds a destination accepted for storage. The request body cap is
+// 1 MB, which would otherwise be the only limit on a URL that is then rendered
+// on every dashboard, stats and preview page.
+const maxURLLen = 4096
+
+// acceptableURL is the creation-time check for a destination. Beyond the
+// blocklist it refuses oversized URLs and ones carrying credentials, whose
+// "https://bank.example@evil.example/" shape exists to mislead whoever reads
+// the preview page. Links stored earlier are not re-judged on these when they
+// redirect.
+func (s *Server) acceptableURL(target string) bool {
+	if len(target) > maxURLLen {
+		return false
+	}
+	if u, err := url.Parse(strings.TrimSpace(target)); err != nil || u.User != nil {
+		return false
+	}
+	return s.safety.IsSafeURL(target)
+}
+
 var errCodeTaken = errors.New("short code already taken")
 
 // resolveShortCode returns the custom code when free, otherwise generates one.
@@ -286,6 +309,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !ok {
+		// The submitted name is left out: people type passwords into that box.
+		var failedID int64
+		if user != nil {
+			failedID = user.ID
+		}
+		s.audit(r, "login_failed", failedID)
 		sess.AddFlash("danger", "Login Unsuccessful. Please check username/email and password")
 		// Also attach it to the field, so the message appears next to the input
 		// rather than only in a banner that may be scrolled off a short screen.
@@ -324,6 +353,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
 	}
+	s.audit(r, "login", user.ID)
 	if next != "/" {
 		http.Redirect(w, r, next, http.StatusSeeOther) // #nosec G710 -- validated by isSafeRedirect
 		return
@@ -496,6 +526,7 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
 		return
 	}
+	s.audit(r, "logout_all", user.ID)
 	sess.Logout()
 	sess.AddFlash("success", "You have been logged out on all devices.")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -504,7 +535,17 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 // allowAccount applies the per-account login budget on top of the per-IP route
 // limit, rendering the 429 page and returning false when it is spent.
 func (s *Server) allowAccount(w http.ResponseWriter, r *http.Request, scope, account string) bool {
-	res := s.limiter.Allow(r.Context(), scope, account, s.limits.LoginAccount)
+	return s.allowKeyed(w, r, scope, account, s.limits.LoginAccount)
+}
+
+// allowKeyed applies rules to a caller-chosen identity. The identity is hashed
+// first: the login form's is the submitted username, which may be as large as
+// the request body, and every distinct value is a counter kept for the whole
+// window, so raw keys let one client grow the limiter's memory (or Redis)
+// by megabytes per request.
+func (s *Server) allowKeyed(w http.ResponseWriter, r *http.Request, scope, identity string, rules ratelimit.Rules) bool {
+	sum := sha256.Sum256([]byte(identity))
+	res := s.limiter.Allow(r.Context(), scope, hex.EncodeToString(sum[:16]), rules)
 	if res.Allowed {
 		return true
 	}
@@ -631,6 +672,7 @@ func (s *Server) handleRegenerateAPIKey(w http.ResponseWriter, r *http.Request) 
 	// Rendered directly rather than redirected: the key must not travel through
 	// the session cookie or a URL, and this response is the only time it exists
 	// in clear.
+	s.audit(r, "api_key_regenerated", user.ID)
 	w.Header().Set("Cache-Control", "no-store")
 	sess.AddFlash("success", "API Key regenerated successfully. Copy it now; it will not be shown again.")
 	s.renderDashboard(w, r, key)
@@ -840,17 +882,17 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.safety.IsSafeURL(in.LongURL) {
+	if !s.acceptableURL(in.LongURL) {
 		form.Errors.add("long_url", "That destination URL is blocked or invalid.")
 		renderForm()
 		return
 	}
-	if in.IOSTargetURL != "" && !s.safety.IsSafeURL(in.IOSTargetURL) {
+	if in.IOSTargetURL != "" && !s.acceptableURL(in.IOSTargetURL) {
 		form.Errors.add("ios_target_url", "iOS target URL is blocked or invalid.")
 		renderForm()
 		return
 	}
-	if in.AndroidTargetURL != "" && !s.safety.IsSafeURL(in.AndroidTargetURL) {
+	if in.AndroidTargetURL != "" && !s.acceptableURL(in.AndroidTargetURL) {
 		form.Errors.add("android_target_url", "Android target URL is blocked or invalid.")
 		renderForm()
 		return
