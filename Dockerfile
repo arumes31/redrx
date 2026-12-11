@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
 
 # ---- build ----
-FROM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
+FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS build
 
 WORKDIR /src
 
@@ -25,7 +25,12 @@ FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0
 # tzdata so timestamps render correctly outside UTC.
 # Alpine mirrors replace superseded package revisions. Resolve security updates
 # from the pinned release's repositories; the image scan verifies the result.
-RUN apk upgrade --no-cache \
+# APK_REFRESH is part of the command so that changing it re-runs the upgrade:
+# the base digest is unchanged when Alpine patches a package, so a cached layer
+# would otherwise keep shipping the old one. Bump the date to pick up fixes.
+ARG APK_REFRESH=2026-12-11
+RUN echo "packages as of ${APK_REFRESH}" \
+    && apk upgrade --no-cache \
     && apk add --no-cache ca-certificates tzdata wget \
     && addgroup -S -g 10001 redrx \
     && adduser -S -D -H -u 10001 -G redrx redrx \

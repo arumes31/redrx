@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,6 +57,11 @@ func (s *Server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 	if link.IsPasswordProtected() && !sessionFrom(r).IsLinkAuthorized(link.ShortCode, linkGrant(link)) {
 		http.Redirect(w, r, "/link-auth/"+url.PathEscape(link.ShortCode), http.StatusSeeOther)
 		return
+	}
+
+	if link.IsPasswordProtected() {
+		// The page below shows the destination the password guards.
+		w.Header().Set("Cache-Control", "no-store")
 	}
 
 	ua := useragent.Parse(r.Header.Get("User-Agent"))
@@ -134,9 +140,11 @@ func (s *Server) recordClick(r *http.Request, link *store.URL, ua useragent.User
 	ip := s.geo.ClientIP(r)
 	country := s.geo.Country(r.Context(), ip, r)
 
-	referrer := r.Referer()
-	if referrer == "" {
-		referrer = "Direct"
+	// Only the referring site is kept. The full URL can carry another site's
+	// search terms, tokens or account paths, none of which the stats need.
+	referrer := "Direct"
+	if u, err := url.Parse(r.Referer()); err == nil && u.Host != "" {
+		referrer = u.Host
 	}
 
 	// Truncate to the column widths the schema declares. A crafted or unusual
@@ -185,6 +193,14 @@ func (s *Server) handleLinkAuth(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("load link for auth", "code", code, "error", err)
 		s.renderError(w, r, http.StatusInternalServerError)
+		return
+	}
+
+	// The route's limit is per client IP. A guessing run spread over many
+	// addresses needs a ceiling per link as well. The default sits above what
+	// one address can send through the per-IP limit, so a single client cannot
+	// spend it and lock the link for everyone.
+	if !s.allowKeyed(w, r, "link_password", strconv.FormatInt(link.ID, 10), s.limits.LinkUnlock) {
 		return
 	}
 

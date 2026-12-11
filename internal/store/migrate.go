@@ -123,6 +123,8 @@ var indexes = []struct{ name, ddl string }{
 	{"idx_url_user_created", "CREATE INDEX IF NOT EXISTS idx_url_user_created ON urls (user_id, created_at)"},
 	{"idx_url_code_enabled", "CREATE INDEX IF NOT EXISTS idx_url_code_enabled ON urls (short_code, is_enabled)"},
 	{"idx_click_url_timestamp", "CREATE INDEX IF NOT EXISTS idx_click_url_timestamp ON clicks (url_id, timestamp)"},
+	// For the retention purge, which selects by age across all links.
+	{"idx_click_timestamp", "CREATE INDEX IF NOT EXISTS idx_click_timestamp ON clicks (timestamp)"},
 	{"idx_recovery_user_hash", "CREATE UNIQUE INDEX IF NOT EXISTS idx_recovery_user_hash ON recovery_codes (user_id, code_hash)"},
 	{"idx_used_pow_expires", "CREATE INDEX IF NOT EXISTS idx_used_pow_expires ON used_pow_challenges (expires_at)"},
 	{"idx_revoked_sessions_expires", "CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expires ON revoked_sessions (expires_at)"},

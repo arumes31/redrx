@@ -23,10 +23,12 @@ services:
       - ANONYMOUS_POW_DIFFICULTY=${ANONYMOUS_POW_DIFFICULTY:-16}
       - ENABLE_CONSENT_BANNER=${ENABLE_CONSENT_BANNER:-false}
       - HONOR_DO_NOT_TRACK=${HONOR_DO_NOT_TRACK:-true}
+      - CLICK_RETENTION_DAYS=${CLICK_RETENTION_DAYS:-0}
       # REDIS_PASSWORD is embedded in this URL, so keep it URL-safe (alphanumerics).
       - RATELIMIT_STORAGE_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env, e.g. openssl rand -hex 24}@redis:6379
       - RATELIMIT_DEFAULT=${RATELIMIT_DEFAULT:-200 per day;50 per hour}
       - RATELIMIT_CREATE=${RATELIMIT_CREATE:-10 per minute}
+      - RATELIMIT_LINK_PASSWORD=${RATELIMIT_LINK_PASSWORD:-1000 per hour}
       - RATELIMIT_REDIRECT=${RATELIMIT_REDIRECT:-100 per minute}
     depends_on:
       db:

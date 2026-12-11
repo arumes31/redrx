@@ -64,6 +64,13 @@ func (s *Server) wrap(h handlerFunc) http.Handler {
 			}
 		}
 
+		// Pages rendered for an account hold its links, tokens and settings; keep
+		// them out of browser history and shared caches. Handlers that serve
+		// public bytes (the QR image) set their own value afterwards.
+		if user != nil {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+
 		ctx := context.WithValue(r.Context(), ctxSession, sess)
 		ctx = context.WithValue(ctx, ctxUser, user)
 		r = r.WithContext(ctx)
@@ -250,10 +257,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy",
 			"default-src 'self'; "+
 				"script-src 'self' 'unsafe-inline'; "+
-				"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
-				"font-src 'self' https://fonts.gstatic.com; "+
+				"style-src 'self' 'unsafe-inline'; "+
+				"font-src 'self'; "+
 				"img-src 'self' data:; "+
-				"object-src 'none'; base-uri 'self'; frame-ancestors 'self';")
+				"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';")
 		// HSTS only outside debug: dev serves plain HTTP on localhost, and a
 		// max-age header there would pin localhost to HTTPS in the browser for a
 		// year. Production terminates TLS at the proxy in front of this.
@@ -263,6 +270,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		// Nothing here uses these device features, so no embedded or injected
+		// script may either.
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		next.ServeHTTP(w, r)
 	})
 }

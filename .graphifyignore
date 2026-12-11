@@ -1,0 +1,7 @@
+# Vendored third-party JS/CSS bundles (Chart.js, Bootstrap, Font Awesome)
+internal/web/static/js/lib/
+internal/web/static/css/lib/
+internal/web/static/css/fontawesome.min.css
+
+# Binary font assets
+internal/web/static/webfonts/

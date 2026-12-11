@@ -114,6 +114,14 @@ func run() error {
 		maintainBlocklist(ctx, cfg, checker, db, log)
 	}()
 
+	if cfg.ClickRetentionDays > 0 {
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			purgeOldClicks(ctx, cfg.ClickRetentionDays, db, log)
+		}()
+	}
+
 	httpServer := newHTTPServer(cfg.Listen, srv, slog.NewLogLogger(log.Handler(), slog.LevelWarn))
 
 	errCh := make(chan error, 1)
@@ -284,6 +292,27 @@ func maintainBlocklist(ctx context.Context, cfg *config.Config, checker *safety.
 			refresh()
 		case <-sweepC:
 			sweep()
+		}
+	}
+}
+
+// purgeOldClicks deletes click analytics older than days, at boot and then once
+// a day, until ctx ends.
+func purgeOldClicks(ctx context.Context, days int, db *store.DB, log *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		n, err := db.PurgeClicksBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
+		switch {
+		case err != nil:
+			log.Warn("click retention purge failed", "error", err)
+		case n > 0:
+			log.Info("deleted click records past the retention period", "count", n, "days", days)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
 	}
 }

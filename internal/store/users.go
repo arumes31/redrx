@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 )
 
 const userColumns = `id, username, email, password_hash, COALESCE(api_key, ''),
@@ -96,10 +98,21 @@ func (d *DB) CreateUser(ctx context.Context, u *User) error {
 		apiKey = u.APIKey
 	}
 
-	const q = `INSERT INTO users (username, email, password_hash, api_key, created_at)
-	           VALUES (?, ?, ?, ?, ?)`
+	// Start from a random epoch rather than zero. SQLite tables created by the
+	// legacy deployment lack AUTOINCREMENT and hand a deleted account's id to the
+	// next registration; with every account starting at zero, a cookie kept from
+	// the deleted account would be a valid session for the new one. The range
+	// leaves room for increments in a 32-bit column.
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<30))
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	u.SessionEpoch = n.Int64() + 1
 
-	id, err := d.insertReturningID(ctx, q, "users", u.Username, u.Email, u.PasswordHash, apiKey, createdAt)
+	const q = `INSERT INTO users (username, email, password_hash, api_key, created_at, session_epoch)
+	           VALUES (?, ?, ?, ?, ?, ?)`
+
+	id, err := d.insertReturningID(ctx, q, "users", u.Username, u.Email, u.PasswordHash, apiKey, createdAt, u.SessionEpoch)
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
@@ -123,6 +136,45 @@ func (d *DB) BumpSessionEpoch(ctx context.Context, userID int64) (int64, error) 
 	var epoch int64
 	err := d.QueryRow(ctx, "SELECT COALESCE(session_epoch, 0) FROM users WHERE id = ?", userID).Scan(&epoch)
 	return epoch, err
+}
+
+// ChangePassword stores a new password hash and revokes every existing session
+// in the same statement, so a session opened with the old password cannot
+// outlive it. It returns the new epoch for the caller's own session.
+//
+// The write is conditional on sessionEpoch, the epoch of the session making the
+// change: if sessions were revoked in the meantime it returns ErrStateChanged
+// rather than hand that revoked session a fresh epoch.
+func (d *DB) ChangePassword(ctx context.Context, userID, sessionEpoch int64, hash string) (int64, error) {
+	res, err := d.Exec(ctx,
+		"UPDATE users SET password_hash = ?, session_epoch = ? WHERE id = ? AND COALESCE(session_epoch, 0) = ?",
+		hash, sessionEpoch+1, userID, sessionEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return sessionEpoch + 1, requireOneRow(res)
+}
+
+// DeleteUser erases an account with its links, their click history and its
+// recovery codes in one transaction. The API key and every session go with the
+// row.
+func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		"DELETE FROM clicks WHERE url_id IN (SELECT id FROM urls WHERE user_id = ?)",
+		"DELETE FROM urls WHERE user_id = ?",
+		"DELETE FROM recovery_codes WHERE user_id = ?",
+		"DELETE FROM users WHERE id = ?",
+	} {
+		if _, err := tx.ExecContext(ctx, d.rebind(q), userID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ConsumeTOTPStep records a successfully verified TOTP time-step. It reports
