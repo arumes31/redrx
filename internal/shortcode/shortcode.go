@@ -87,6 +87,9 @@ func GenerateUnique(length int, taken Taken) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if reserved[code] {
+			continue
+		}
 		used, err := taken(code)
 		if err != nil {
 			return "", err

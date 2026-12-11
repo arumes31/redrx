@@ -140,12 +140,19 @@ func (d *DB) BumpSessionEpoch(ctx context.Context, userID int64) (int64, error) 
 
 // ChangePassword stores a new password hash and revokes every existing session
 // in the same statement, so a session opened with the old password cannot
-// outlive it.
-func (d *DB) ChangePassword(ctx context.Context, userID int64, hash string) error {
-	_, err := d.Exec(ctx,
-		"UPDATE users SET password_hash = ?, session_epoch = COALESCE(session_epoch, 0) + 1 WHERE id = ?",
-		hash, userID)
-	return err
+// outlive it. It returns the new epoch for the caller's own session.
+//
+// The write is conditional on sessionEpoch, the epoch of the session making the
+// change: if sessions were revoked in the meantime it returns ErrStateChanged
+// rather than hand that revoked session a fresh epoch.
+func (d *DB) ChangePassword(ctx context.Context, userID, sessionEpoch int64, hash string) (int64, error) {
+	res, err := d.Exec(ctx,
+		"UPDATE users SET password_hash = ?, session_epoch = ? WHERE id = ? AND COALESCE(session_epoch, 0) = ?",
+		hash, sessionEpoch+1, userID, sessionEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return sessionEpoch + 1, requireOneRow(res)
 }
 
 // DeleteUser erases an account with its links, their click history and its

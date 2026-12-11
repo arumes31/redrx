@@ -398,14 +398,15 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - **Rate limits:** per IP on every route except logout, `/health`, `/metrics`, `robots.txt` and `sitemap.xml`, plus per account on login, TOTP and re-authentication, and per link on link passwords. Keys built from user input are hashed, so oversized input cannot grow the counter store.
 - **Input handling:** destinations must be absolute `http(s)` URLs of at most 4096 bytes without embedded credentials; request bodies are capped at 1 MB; uploaded logos are size-checked before decoding; SQL is parameterised throughout; templates are auto-escaped; CSV exports neutralise spreadsheet formulas.
 - **HTTP headers:** a Content-Security-Policy limited to the instance's own origin (`form-action`, `frame-ancestors`, `base-uri` and `object-src` included), HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`. Pages rendered for a signed-in user are sent `no-store`.
-- **Privacy:** client IPs are truncated to two octets (IPv4) or two groups (IPv6) before storage, only the host of a referrer is kept, `DNT: 1` is honoured, `CLICK_RETENTION_DAYS` bounds how long clicks are kept, and `ANONYMIZE_LOGS` masks addresses in logs. Users can delete their account with all links and click records.
+- **Privacy:** client IPs are truncated to two octets (IPv4) or two groups (IPv6) before storage, new clicks keep only the host of a referrer (rows written by older versions keep what they stored until deleted), `DNT: 1` is honoured, `CLICK_RETENTION_DAYS` bounds how long clicks are kept, and `ANONYMIZE_LOGS` masks addresses in logs. Users can delete their account with all links and click records.
 - **Audit log:** logins and failures, logout-everywhere, API-key regeneration, 2FA and password changes and account deletions are logged as `audit` events with the user id and client address.
 - **Fail-closed blocklist:** if phishing checking is enabled but the list cannot be read and nothing is cached, every destination is rejected.
 - **Secrets:** `SECRET_KEY` is required in production and published placeholder values are refused. API keys and recovery codes are stored only as digests; TOTP secrets are encrypted with AES-GCM.
 
 **What the pipeline enforces**
 
-- `gosec`, `govulncheck`, CodeQL, Trivy, Gitleaks, a licence check and dependency review on every pull request, and again nightly.
+- On every pull request: tests with the race detector, `golangci-lint`, `gosec`, `govulncheck`, CodeQL, Trivy, Gitleaks, a licence check, dependency review and an image scan.
+- Nightly: `govulncheck` and `gosec`, licence drift, and a scan of the published image. CodeQL also runs on a schedule.
 - `go.sum` pins a checksum for every dependency and CI runs `go mod verify`; actions and base images are pinned by digest; Dependabot opens daily update PRs.
 - The image runs as a non-root user (UID 10001); the compose files add a read-only root filesystem, drop all capabilities and set `no-new-privileges`. `:latest` is only published after the tests pass and the image scan finds no fixable HIGH or CRITICAL vulnerability.
 

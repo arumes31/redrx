@@ -277,16 +277,25 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, err := security.GeneratePasswordHash(newPassword)
+	var epoch int64
 	if err == nil {
-		err = s.db.ChangePassword(r.Context(), user.ID, hash)
+		epoch, err = s.db.ChangePassword(r.Context(), user.ID, user.SessionEpoch, hash)
+	}
+	if errors.Is(err, store.ErrStateChanged) {
+		// Sessions were revoked while this request ran, this one included.
+		sess.Logout()
+		sess.AddFlash("warning", "Your sessions changed while saving. Log in and try again.")
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err == nil {
+		// The epoch this change produced, not whatever is stored by now.
+		err = sess.Login(user.ID, epoch)
 	}
 	if err != nil {
 		s.log.Error("change password", "user", user.ID, "error", err)
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
-	}
-	if err := s.relogin(r, user.ID); err != nil {
-		s.log.Error("refresh session after password change", "user", user.ID, "error", err)
 	}
 	s.audit(r, "password_changed", user.ID)
 	sess.AddFlash("success", "Password changed. Your other sessions were signed out.")

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/arumes31/redrx/internal/shortcode"
 )
@@ -396,10 +397,10 @@ var validUsername = regexp.MustCompile(`^[\p{L}\p{N}._-]+$`)
 // passwordProblem returns why a new account password is unacceptable, or "".
 // The ceiling only keeps one request from hashing a megabyte of input.
 func passwordProblem(password string) string {
-	switch n := len(password); {
-	case n < 8:
+	switch {
+	case utf8.RuneCountInString(password) < 8:
 		return "Field must be at least 8 characters long."
-	case n > 1024:
+	case len(password) > 1024:
 		return "Field must be at most 1024 characters long."
 	}
 	return ""

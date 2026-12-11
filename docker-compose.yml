@@ -28,6 +28,7 @@ services:
       - RATELIMIT_STORAGE_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env, e.g. openssl rand -hex 24}@redis:6379
       - RATELIMIT_DEFAULT=${RATELIMIT_DEFAULT:-200 per day;50 per hour}
       - RATELIMIT_CREATE=${RATELIMIT_CREATE:-10 per minute}
+      - RATELIMIT_LINK_PASSWORD=${RATELIMIT_LINK_PASSWORD:-1000 per hour}
       - RATELIMIT_REDIRECT=${RATELIMIT_REDIRECT:-100 per minute}
     depends_on:
       db:
