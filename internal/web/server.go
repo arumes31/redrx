@@ -45,20 +45,20 @@ type limits struct {
 	// LoginAccount is applied per target account on the password and TOTP
 	// login steps, on top of the per-IP Login and Auth limits.
 	LoginAccount ratelimit.Rules
-	// LinkPassword is applied per protected link on its unlock form, on top of
+	// LinkUnlock is applied per protected link on its unlock form, on top of
 	// the per-IP Auth limit.
-	LinkPassword ratelimit.Rules
-	Register     ratelimit.Rules
-	Auth         ratelimit.Rules
-	API          ratelimit.Rules
-	Create       ratelimit.Rules
-	Redirect     ratelimit.Rules
-	Stats        ratelimit.Rules
-	QR           ratelimit.Rules
-	Pages        ratelimit.Rules
-	Dashboard    ratelimit.Rules
-	Export       ratelimit.Rules
-	Bulk         ratelimit.Rules
+	LinkUnlock ratelimit.Rules
+	Register   ratelimit.Rules
+	Auth       ratelimit.Rules
+	API        ratelimit.Rules
+	Create     ratelimit.Rules
+	Redirect   ratelimit.Rules
+	Stats      ratelimit.Rules
+	QR         ratelimit.Rules
+	Pages      ratelimit.Rules
+	Dashboard  ratelimit.Rules
+	Export     ratelimit.Rules
+	Bulk       ratelimit.Rules
 }
 
 type Options struct {
@@ -101,7 +101,7 @@ func NewServer(opts Options) (*Server, error) {
 		Default:      ratelimit.MustParse(s.cfg.RateLimitDefault),
 		Login:        ratelimit.MustParse(s.cfg.RateLimitLogin),
 		LoginAccount: ratelimit.MustParse(s.cfg.RateLimitLoginAccount),
-		LinkPassword: ratelimit.MustParse(s.cfg.RateLimitLinkPassword),
+		LinkUnlock:   ratelimit.MustParse(s.cfg.RateLimitLinkUnlock),
 		Register:     ratelimit.MustParse(s.cfg.RateLimitRegister),
 		Auth:         ratelimit.MustParse(s.cfg.RateLimitAuth),
 		API:          ratelimit.MustParse(s.cfg.RateLimitAPI),

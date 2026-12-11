@@ -59,14 +59,14 @@ type Config struct {
 	// RateLimitLoginAccount is the per-account login budget, applied in
 	// addition to the per-IP RateLimitLogin.
 	RateLimitLoginAccount string
-	// RateLimitLinkPassword is the per-link budget for password attempts on a
+	// RateLimitLinkUnlock is the per-link budget for password attempts on a
 	// protected link, in addition to the per-IP RateLimitAuth.
-	RateLimitLinkPassword string
-	RateLimitRegister     string
-	RateLimitAuth         string
-	RateLimitAPI          string
-	RateLimitCreate       string
-	RateLimitRedirect     string
+	RateLimitLinkUnlock string
+	RateLimitRegister   string
+	RateLimitAuth       string
+	RateLimitAPI        string
+	RateLimitCreate     string
+	RateLimitRedirect   string
 
 	// MetricsToken, when set, is the bearer token /metrics requires.
 	MetricsToken string
@@ -246,7 +246,7 @@ func Load() (*Config, error) {
 		RateLimitStorageURI:   env("RATELIMIT_STORAGE_URL", "memory://"),
 		RateLimitLogin:        env("RATELIMIT_LOGIN", "10 per minute"),
 		RateLimitLoginAccount: env("RATELIMIT_LOGIN_ACCOUNT", "20 per hour"),
-		RateLimitLinkPassword: env("RATELIMIT_LINK_PASSWORD", "1000 per hour"),
+		RateLimitLinkUnlock:   env("RATELIMIT_LINK_PASSWORD", "1000 per hour"),
 		RateLimitRegister:     env("RATELIMIT_REGISTER", "5 per hour"),
 		RateLimitAuth:         env("RATELIMIT_AUTH", "10 per minute"),
 		RateLimitAPI:          env("RATELIMIT_API", "60 per minute"),

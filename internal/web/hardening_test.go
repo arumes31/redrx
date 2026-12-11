@@ -52,7 +52,7 @@ func TestRegistrationPolicy(t *testing.T) {
 		{"Zoë_99", "zoe@example.com", "long-enough", ""},
 		{"carol", "carol@example.com", "short7!", "password"},
 		{"car ol", "carol@example.com", "long-enough", "username"},
-		{"car​ol", "carol@example.com", "long-enough", "username"},
+		{"car\u200bol", "carol@example.com", "long-enough", "username"},
 		{"carol", strings.Repeat("a", 120) + "@example.com", "long-enough", "email"},
 	}
 	for _, c := range cases {
@@ -105,10 +105,10 @@ func TestClickStoresReferrerHostOnly(t *testing.T) {
 	}
 }
 
-func TestLinkPasswordIsLimitedPerLink(t *testing.T) {
+func TestLinkUnlockIsLimitedPerLink(t *testing.T) {
 	srv, db := newTestServer(t, func(c *config.Config) {
 		c.RateLimitAuth = "1000 per hour"
-		c.RateLimitLinkPassword = "2 per hour"
+		c.RateLimitLinkUnlock = "2 per hour"
 	})
 	hash, err := security.GeneratePasswordHash("link-password")
 	if err != nil {

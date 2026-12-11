@@ -39,7 +39,7 @@
 
 | Layer | Technology |
 |-------|------------|
-| Language | Go 1.27.4 (the `go` directive in `go.mod`) |
+| Language | Go 1.27.5 (the `go` directive in `go.mod`) |
 | HTTP | Standard-library `net/http` routing and `html/template` rendering, no web framework |
 | Database | PostgreSQL via `pgx` v5, or SQLite via the pure-Go `modernc.org/sqlite` driver (no cgo) |
 | Rate limiting and cache | Redis via `go-redis` v9, with an in-memory fallback |
@@ -107,7 +107,7 @@ The destination is re-checked against the blocklist on every request, not only a
 
 ### Prerequisites
 
-- Docker with Compose, **or** Go 1.27.4 or newer for a local build
+- Docker with Compose, **or** Go 1.27.5 or newer for a local build
 - Optional: a free MaxMind account for country-level analytics
 
 ### Docker with the published image (recommended)
@@ -451,7 +451,7 @@ golangci-lint run ./...    # linters (CI uses v2.14.0)
 Without a local Go toolchain, run the same commands in the build image:
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src golang:1.27.4 go test ./...
+docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 go test ./...
 ```
 
 Tests are standard `testing` table and scenario tests next to the code they cover. The web tests drive the real handler stack through `httptest` against a copy of `internal/store/testdata/legacy_python.db`, a SQLite file written by the previous Python application, which proves that existing databases, password hashes and timestamp formats stay compatible. Security behaviour has its own files: `account_security_test.go`, `audit_fixes_test.go` and `hardening_test.go` in `internal/web`.

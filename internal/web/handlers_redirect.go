@@ -200,7 +200,7 @@ func (s *Server) handleLinkAuth(w http.ResponseWriter, r *http.Request) {
 	// addresses needs a ceiling per link as well. The default sits above what
 	// one address can send through the per-IP limit, so a single client cannot
 	// spend it and lock the link for everyone.
-	if !s.allowKeyed(w, r, "link_password", strconv.FormatInt(link.ID, 10), s.limits.LinkPassword) {
+	if !s.allowKeyed(w, r, "link_password", strconv.FormatInt(link.ID, 10), s.limits.LinkUnlock) {
 		return
 	}
 
