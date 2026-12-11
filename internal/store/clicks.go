@@ -37,6 +37,28 @@ func (d *DB) RecordClick(ctx context.Context, c *Click) error {
 	return tx.Commit()
 }
 
+// PurgeClicksBefore deletes click rows older than cutoff and reports how many.
+// The per-link counter is an aggregate and is left as it is. It works in
+// batches: SQLite has a single connection, and one statement over a large
+// backlog would hold it long enough to time out every redirect behind it.
+func (d *DB) PurgeClicksBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	const batch = 2000
+	var total int64
+	for {
+		res, err := d.Exec(ctx,
+			"DELETE FROM clicks WHERE id IN (SELECT id FROM clicks WHERE timestamp < ? LIMIT ?)",
+			NewTime(d.dialect, cutoff), batch)
+		if err != nil {
+			return total, err
+		}
+		n, err := res.RowsAffected()
+		total += n
+		if err != nil || n < batch {
+			return total, err
+		}
+	}
+}
+
 // RecentClicks returns the newest clicks for a link.
 func (d *DB) RecentClicks(ctx context.Context, urlID int64, limit int) ([]*Click, error) {
 	rows, err := d.Query(ctx,

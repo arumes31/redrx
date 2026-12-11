@@ -86,7 +86,7 @@ func (s *Server) handleAPIShorten(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "long_url must be a non-empty string")
 		return
 	}
-	if !s.safety.IsSafeURL(longURL) {
+	if !s.acceptableURL(longURL) {
 		apiError(w, http.StatusForbidden, "Destination URL is blocked")
 		return
 	}
@@ -353,7 +353,7 @@ func (s *Server) apiRotateTargets(raw json.RawMessage) ([]string, error) {
 	}
 	for i, t := range targets {
 		targets[i] = strings.TrimSpace(t)
-		if !s.safety.IsSafeURL(targets[i]) {
+		if !s.acceptableURL(targets[i]) {
 			return nil, errors.New("One or more rotate target URLs are blocked or invalid.") //nolint:staticcheck // verbatim API message
 		}
 	}
@@ -385,7 +385,7 @@ func (s *Server) apiTargetURL(value *string, field string) (string, error) {
 	if v == "" {
 		return "", nil
 	}
-	if !s.safety.IsSafeURL(v) {
+	if !s.acceptableURL(v) {
 		label := "iOS"
 		if field == "android_target_url" {
 			label = "Android"

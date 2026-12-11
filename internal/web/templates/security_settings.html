@@ -65,6 +65,29 @@
                 <button class="btn btn-outline-danger" type="submit">Log out everywhere</button>
             </form>
         </div>
+
+        <div class="card p-4 mt-4">
+            <h3 class="h5 mb-1">Password</h3>
+            <p class="text-muted">Changing your password signs out your other sessions. API keys keep working until you regenerate them.</p>
+            <form action="/settings/password" method="POST">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <div class="mb-3"><label class="form-label" for="pw_current">Current password</label><input class="form-control" id="pw_current" name="password" type="password" autocomplete="current-password" required></div>
+                {{if .User.TOTPEnabled}}<div class="mb-3"><label class="form-label" for="pw_code">Authentication code</label><input class="form-control" id="pw_code" name="code" type="text" autocomplete="one-time-code" required></div>{{end}}
+                <div class="mb-3"><label class="form-label" for="pw_new">New password</label><input class="form-control" id="pw_new" name="new_password" type="password" autocomplete="new-password" minlength="8" required></div>
+                <button class="btn btn-outline-light" type="submit">Change password</button>
+            </form>
+        </div>
+
+        <div class="card border-danger p-4 mt-4">
+            <h3 class="h5 mb-1 text-danger">Delete account</h3>
+            <p class="text-muted">Permanently deletes your account, every link you own and their click statistics. This cannot be undone.</p>
+            <form action="/settings/delete-account" method="POST">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <div class="mb-3"><label class="form-label" for="del_password">Password</label><input class="form-control" id="del_password" name="password" type="password" autocomplete="current-password" required></div>
+                {{if .User.TOTPEnabled}}<div class="mb-3"><label class="form-label" for="del_code">Authentication code</label><input class="form-control" id="del_code" name="code" type="text" autocomplete="one-time-code" required></div>{{end}}
+                <button class="btn btn-danger" type="submit">Delete my account</button>
+            </form>
+        </div>
     </div>
 </div>
 {{end}}

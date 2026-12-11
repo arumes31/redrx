@@ -18,7 +18,7 @@
                     <ul class="text-muted">
                         <li><strong>IP Address:</strong> To protect your privacy, we only store the first two octets of your IP address (e.g., <code>192.168.x.x</code>). This is used to determine approximate geographic location (Country level only) and to count unique clicks without identifying individual users.</li>
                         <li><strong>User Agent:</strong> Used to identify the browser and operating system.</li>
-                        <li><strong>Referrer:</strong> Identifies which website the click originated from.</li>
+                        <li><strong>Referrer:</strong> Only the host name of the website the click originated from, not the full address of the page. Clicks recorded by older versions may still hold the full address until they are deleted.</li>
                     </ul>
                     <p class="text-muted">When the optional consent prompt is enabled, analytics are recorded only after you allow them. Redrx also honors the browser's <code>DNT: 1</code> signal by skipping click analytics entirely.</p>
                 </section>
@@ -43,7 +43,8 @@
 
                 <section class="mb-0">
                     <h2 class="h4 text-info">Data Persistence</h2>
-                    <p class="text-muted mb-0">Analytics data is stored in our database to show you click trends. Session information for logged-in users is stored in a temporary cookie that expires when you log out.</p>
+                    <p class="text-muted">Analytics data is stored in our database to show you click trends{{if .Config.ClickRetentionDays}}, and click records are deleted after {{.Config.ClickRetentionDays}} days{{end}}. Deleting a link deletes its click records with it. Session information for logged-in users is stored in a signed cookie that ends when you log out, and after 30 days at the latest.</p>
+                    <p class="text-muted mb-0">You can delete your account at any time from the security settings. This permanently removes the account, every link it owns and their click records.</p>
                 </section>
             </div>
         </div>
