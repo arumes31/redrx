@@ -288,16 +288,21 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if err == nil {
-		// The epoch this change produced, not whatever is stored by now.
-		err = sess.Login(user.ID, epoch)
-	}
 	if err != nil {
 		s.log.Error("change password", "user", user.ID, "error", err)
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
 	}
 	s.audit(r, "password_changed", user.ID)
+	// The epoch this change produced, not whatever is stored by now. Login
+	// signs the session out when it fails; the password is changed either way,
+	// so say so rather than report an error.
+	if err := sess.Login(user.ID, epoch); err != nil {
+		s.log.Error("refresh session after password change", "user", user.ID, "error", err)
+		sess.AddFlash("success", "Password changed. Log in with the new password.")
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	sess.AddFlash("success", "Password changed. Your other sessions were signed out.")
 	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
 }
