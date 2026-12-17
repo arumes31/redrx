@@ -152,7 +152,7 @@ reverse-proxy setup, API examples, security and development tests.
 
 Issues and pull requests are welcome. Please:
 
-- follow the [Development Workflow](#-development-workflow) and [Coding Standards](#-coding-standards) above;
+- follow the [Development Workflow](docs/reference.md#-development-workflow) and [Coding Standards](docs/reference.md#-coding-standards);
 - add a test for any behaviour change. `internal/web/hardening_test.go` is a good model for a handler test, and `internal/web/handlers_security.go` for a handler that re-authenticates before a sensitive change;
 - update this README and `example.env` when you add or change a setting;
 - report security problems privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
