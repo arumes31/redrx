@@ -224,7 +224,7 @@ func Load() (*Config, error) {
 		GeoIPDBPath:     env("GEOIP_DB_PATH", filepath.Join(baseDir, "GeoLite2-Country.mmdb")),
 
 		PhishingListURLs: envList("PHISHING_LIST_URLS",
-			"https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt"),
+			"https://phish.co.za/latest/phishing-domains-ACTIVE.txt"),
 		BlockedDomainsPath:     blockedDomainsPath(baseDir),
 		PhishingCheckInterval:  envInt("PHISHING_CHECK_INTERVAL", 24),
 		EnablePhishingCheck:    envBool("ENABLE_PHISHING_CHECK", true),

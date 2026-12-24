@@ -110,7 +110,7 @@ All settings are environment variables. `example.env` lists them with comments.
 | **Phishing & Safety** | `ENABLE_AUTO_REMOVE_PHISHING` | `false` | Automatically removes links that redirect to verified phishing domains. |
 | **Phishing & Safety** | `PHISHING_CHECK_INTERVAL` | `24` | Interval in hours between background phishing feed updates. |
 | **Phishing & Safety** | `PHISHING_REMOVE_INTERVAL` | `24` | Interval in hours between background sweeps removing malicious links. |
-| **Phishing & Safety** | `PHISHING_LIST_URLS` | Active Phishing DB URL | Comma-separated list of raw blocklist URLs fetched during phishing checks. |
+| **Phishing & Safety** | `PHISHING_LIST_URLS` | `https://phish.co.za/latest/phishing-domains-ACTIVE.txt` (Phishing.Database active domains) | Comma-separated list of raw blocklist URLs fetched during phishing checks. |
 | **Phishing & Safety** | `BLOCKED_DOMAINS` | - | Comma-separated list of static domains prohibited from being shortened. |
 | **Phishing & Safety** | `BLOCKED_DOMAINS_PATH` | `/app/data/blocked_domains.txt` | Path to persistent text file storing custom blocked domains. |
 | **Limits** | `RATELIMIT_STORAGE_URL` | `redis://redis:6379` | Rate limiting backend. Can fall back to local storage `memory://` in dev. The compose files build it from `REDIS_PASSWORD`. |
