@@ -39,7 +39,7 @@ Without a local Go toolchain, run the same commands in the build image:
 docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 go test ./...
 ```
 
-Tests are standard `testing` table and scenario tests next to the code they cover. The web tests drive the real handler stack through `httptest` against a copy of `internal/store/testdata/legacy_python.db`, a SQLite file written by the previous Python application, which proves that existing databases, password hashes and timestamp formats stay compatible. Security behaviour has its own files: `account_security_test.go`, `audit_fixes_test.go` and `hardening_test.go` in `internal/web`.
+Tests are standard `testing` table and scenario tests next to the code they cover. The web tests drive the real handler stack through `httptest` against a copy of `internal/store/testdata/legacy_python.db`, a SQLite file written by the previous Python application, which proves that existing databases, password hashes and timestamp formats stay compatible. Tests in `internal/store/postgres_test.go` need a scratch PostgreSQL database in `REDRX_TEST_POSTGRES_URL` and are skipped without it; CI provides one. Security behaviour has its own files: `account_security_test.go`, `audit_fixes_test.go` and `hardening_test.go` in `internal/web`.
 
 ## README visuals
 
