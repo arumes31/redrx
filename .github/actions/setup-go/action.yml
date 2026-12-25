@@ -1,0 +1,36 @@
+name: Set up Go
+description: Installs the Go version from go.mod and restores the calling job's own cache.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        check-latest: true
+        # Its cache has one key for every job, so the job that finishes first, and
+        # has compiled the least, fills it for all the others.
+        cache: false
+
+    # Only main saves. Entries saved by pull requests would push the shared ones
+    # out of the repository's 10 GB.
+    - name: Restore and save the cache
+      if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: go-${{ github.job }}-
+
+    - name: Restore the cache
+      if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: go-${{ github.job }}-

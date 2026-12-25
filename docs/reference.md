@@ -332,10 +332,10 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 
 **What the pipeline enforces**
 
-- On every pull request: tests with the race detector, `golangci-lint`, `gosec`, `govulncheck`, CodeQL, Trivy, Gitleaks, a licence check, dependency review and an image scan.
+- On every pull request: tests with the race detector, `golangci-lint`, `gosec`, `govulncheck`, CodeQL, Trivy, Gitleaks, a licence check, dependency review and an image scan. A pull request that only changes documentation gets just the Gitleaks scan.
 - Nightly: `govulncheck` and `gosec`, licence drift, and a scan of an image built from `main` that night. CodeQL also runs on a schedule.
-- `go.sum` pins a checksum for every dependency and CI runs `go mod verify`; actions and base images are pinned by digest; Dependabot opens daily update PRs.
-- The image runs as a non-root user (UID 10001); the compose files add a read-only root filesystem, drop all capabilities and set `no-new-privileges`. `:latest` is only published after the tests pass and the image scan finds no fixable HIGH or CRITICAL vulnerability.
+- `go.sum` pins a checksum for every dependency and CI runs `go mod verify`; actions and base images are pinned by digest, and the JavaScript minifier and its dependencies by checksum; Dependabot opens update PRs.
+- The image runs as a non-root user (UID 10001); the compose files add a read-only root filesystem, drop all capabilities and set `no-new-privileges`. `:latest` is only published after the tests, linters, `gosec`, `govulncheck`, Trivy, Gitleaks and the licence check have passed on the same commit and the image scan finds no fixable HIGH or CRITICAL vulnerability.
 - Images are built for `linux/amd64` and `linux/arm64`, and both are scanned before the push. A build of `main` moves `edge` and `latest` and adds `sha-<full commit>`. A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` and `latest`; a pre-release tag publishes only its own version.
 - Published images have a build-provenance attestation. Check it with `gh attestation verify oci://ghcr.io/arumes31/redrx:latest -R arumes31/redrx`.
 

@@ -34,10 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       - name: Run govulncheck
         run: |
@@ -71,10 +68,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       # Catches a transitive dependency that changes licence between releases,
       # which the pull-request check would only see if that PR touched go.mod.

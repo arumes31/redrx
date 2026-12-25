@@ -1,17 +1,10 @@
 name: Build and Publish Image
 
+# The last job of security-analysis.yml, which decides when to publish. It has no
+# concurrency group of its own: a called workflow shares the name of its caller,
+# so the two would cancel each other.
 on:
-  push:
-    branches: [ "main" ]
-    # A release tag vX.Y.Z publishes X.Y.Z, X.Y and latest. GitHub does not
-    # evaluate the path filter below for tag pushes, so a tag always builds.
-    tags: [ "v*.*.*" ]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.github/ISSUE_TEMPLATE/**'
-  workflow_dispatch:
+  workflow_call:
 
 # Actions are pinned to full commit SHAs; see security-analysis.yml for why.
 
@@ -20,42 +13,13 @@ env:
   # Use a lowercase version of the repository name
   IMAGE_NAME: ${{ github.repository }}
   NODE_VERSION: '24'
-  TERSER_VERSION: '5.51.4'
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  # Gate the publish on the Go suite, so a red build never reaches :latest.
-  verify:
-    name: Verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test -race ./...
-
   build-and-push:
     name: Build and Push
-    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -76,6 +40,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # The lockfile pins the minifier's own dependencies by checksum as well: this
+      # job may write packages, and what it installs ends up in the image.
+      - name: Install the minifier
+        run: npm ci --prefix .github/terser --ignore-scripts --no-audit --no-fund
+
       # Minify before the Docker build so Go embeds the optimized assets in the
       # binary. Files that are already minified remain byte-for-byte unchanged.
       - name: Minify JavaScript assets
@@ -88,7 +57,7 @@ jobs:
             output="$(mktemp --suffix=.js)"
             before="$(wc -c < "$file")"
 
-            npx --yes "terser@${TERSER_VERSION}" "$file" \
+            .github/terser/node_modules/.bin/terser "$file" \
               --compress \
               --mangle \
               --output "$output"
@@ -131,7 +100,7 @@ jobs:
 
       - name: Lowercase image name
         id: image_name
-        run: echo "lowercase_image_name=$(echo ${{ env.IMAGE_NAME }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+        run: echo "lowercase_image_name=$(echo ${{ env.IMAGE_NAME }} | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta

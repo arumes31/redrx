@@ -1,10 +1,12 @@
 name: Security Analysis
 
 on:
-  # Kept on every change (no path filter): this workflow holds the Gitleaks
-  # job, and main has no branch protection, so direct pushes need it too.
+  # No path filter: Gitleaks has to see every change, and a required check that
+  # never starts would block its pull request. The changes job does the filtering.
   push:
     branches: [ "main" ]
+    # A release tag vX.Y.Z publishes X.Y.Z, X.Y and latest.
+    tags: [ "v*.*.*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -19,11 +21,37 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A run on main also publishes, so it is never cut off half way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Tells the other jobs whether anything but documentation changed. It is a
+  # required check itself: if it fails, the others are skipped, and GitHub counts
+  # a skipped job as passed.
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      # On a pull request this is the merge commit, whose first parent is main.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Look for changes outside the documentation
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/code-changed.sh >> "$GITHUB_OUTPUT"
+
   test:
     name: Build and Test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Tests of row locks need a real PostgreSQL; without the URL they are skipped.
@@ -42,10 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       - name: Verify formatting
         run: |
@@ -91,6 +116,8 @@ jobs:
 
   lint:
     name: Lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -100,10 +127,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       # golangci-lint bundles staticcheck, errcheck, revive (the maintained
       # successor to the archived golint) and the rest of the set configured in
@@ -116,6 +140,8 @@ jobs:
 
   sast:
     name: SAST (gosec)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -128,10 +154,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       # Installed rather than run through securego/gosec: that action executes
       # in its own container with its own Go toolchain, which cannot build a
@@ -153,6 +176,8 @@ jobs:
 
   vulncheck:
     name: Vulnerabilities (govulncheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -162,10 +187,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       # govulncheck reports only vulnerabilities on a reachable call path, so a
       # finding here is actionable rather than merely present in the graph.
@@ -174,35 +196,17 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
-  dependencies:
-    name: Dependency Check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-
       # verify only checks modules that are in the cache, so fill it first.
       - name: Verify module checksums
         run: go mod download && go mod verify
 
-      - name: List module graph
-        run: go list -m -mod=readonly all
-
   dependency-review:
     name: Dependency Review
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Only meaningful on a pull request, where there is a base to compare to.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     permissions:
       contents: read
       pull-requests: write
@@ -220,6 +224,8 @@ jobs:
 
   licenses:
     name: License Check
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -229,10 +235,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
+        uses: ./.github/actions/setup-go
 
       # go-licenses is the maintained replacement for the archived
       # mitchellh/golicense. "forbidden" covers the copyleft licences that
@@ -278,6 +281,8 @@ jobs:
 
   trivy:
     name: Trivy Scan
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -297,6 +302,8 @@ jobs:
 
   image:
     name: Image Build and Scan
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -328,3 +335,16 @@ jobs:
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
+
+  # Everything above has passed on exactly this commit, so nothing is repeated.
+  # dependency-review runs on pull requests only and is left out.
+  publish:
+    name: Publish
+    needs: [ test, lint, sast, vulncheck, licenses, secret-scan, trivy, image ]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/docker-build.yml
