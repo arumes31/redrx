@@ -10,7 +10,7 @@ To run Redrx from source, see [Go without Docker](README.md#installation) in the
 2. Make the change and add a test for any behaviour change. `internal/web/hardening_test.go` is a good model for a handler test, and `internal/web/handlers_security.go` for a handler that re-authenticates before a sensitive change.
 3. When you add or change a setting, update `example.env` and [docs/reference.md](docs/reference.md). Update the README when the change is significant, and add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 4. Run the checks under [Testing](#testing).
-5. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) and **CodeQL** must be green.
+5. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) must be green, and so must **CodeQL**, which does not run when only documentation changes.
 6. Merging to `main` runs **Build and Publish Image**: tests, a Trivy gate, then a push to `ghcr.io/arumes31/redrx`.
 
 Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:`, `feat:`, `docs:`, `chore(deps):`.
@@ -33,10 +33,11 @@ go vet ./...               # static analysis
 golangci-lint run ./...    # linters (CI uses v2.16.0)
 ```
 
-Without a local Go toolchain, run the same commands in the build image:
+Without a local Go toolchain, run the same checks in containers:
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 go test ./...
+docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 sh -c 'go vet ./... && go test -race ./...'
+docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run ./...
 ```
 
 Tests are standard `testing` table and scenario tests next to the code they cover. The web tests drive the real handler stack through `httptest` against a copy of `internal/store/testdata/legacy_python.db`, a SQLite file written by the previous Python application, which proves that existing databases, password hashes and timestamp formats stay compatible. Tests in `internal/store/postgres_test.go` need a scratch PostgreSQL database in `REDRX_TEST_POSTGRES_URL` and are skipped without it; CI provides one. Security behaviour has its own files: `account_security_test.go`, `audit_fixes_test.go` and `hardening_test.go` in `internal/web`.

@@ -177,13 +177,16 @@ The container writes to `/app/data` (the blocklist) and, with SQLite, to `/app/d
 
 ```bash
 # PostgreSQL, from the directory of the Compose file
-docker compose exec -T db pg_dump -U redrx redrx_db > redrx-backup.sql
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > redrx-backup.sql
+# Restore into an empty database, before the application starts for the first time
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' < redrx-backup.sql
 
 # SQLite: stop the application so that the copy is consistent
 docker compose stop app && docker compose cp app:/app/db ./redrx-db-backup && docker compose start app
 ```
 
-Then upgrade with `docker compose pull && docker compose up -d app`. To stay on one build, pin the image to a `sha-<full commit>` tag or, once there are releases, to a version tag.
+With the published image, upgrade with `docker compose pull && docker compose up -d app`. For a local build, update the checkout and run `docker compose up -d --build web`; its service is called `web`, not `app`, in the backup commands as well. To stay on one build, pin the image to a `sha-<full commit>` tag or, once there are releases, to a version tag.
 
 The application container runs as UID/GID `10001:10001`; it does not support
 `PUID` or `PGID` overrides. A bind mount hides the ownership prepared in the
@@ -213,8 +216,9 @@ before the new container starts. Refreshes create and rename temporary files in
 docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
   --entrypoint sh web -c 'chown -R 10001:10001 /app/data'
 
-# GHCR image (docker-compose.ghcr.yml, service "app")
-docker compose -f docker-compose.ghcr.yml run --rm --no-deps --user 0:0 --cap-add CHOWN \
+# GHCR image, saved as docker-compose.yml like in the README (service "app").
+# In a checkout of this repository add: -f docker-compose.ghcr.yml
+docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
   --entrypoint sh app -c 'chown -R 10001:10001 /app/data'
 ```
 
