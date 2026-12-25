@@ -6,7 +6,7 @@ To run Redrx from source, see [Go without Docker](README.md#installation) in the
 
 ## Development workflow
 
-1. Branch from `main`; direct commits to `main` are not accepted. `@arumes31` owns every path (`.github/CODEOWNERS`).
+1. Branch from `main`. A repository ruleset accepts changes to `main` only through a pull request whose **Security Analysis** checks passed, and blocks force pushes. `@arumes31` owns every path (`.github/CODEOWNERS`).
 2. Make the change and add a test for any behaviour change. `internal/web/hardening_test.go` is a good model for a handler test, and `internal/web/handlers_security.go` for a handler that re-authenticates before a sensitive change.
 3. When you add or change a setting, update `example.env` and [docs/reference.md](docs/reference.md). Update the README when the change is significant, and add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 4. Run the checks under [Testing](#testing).
