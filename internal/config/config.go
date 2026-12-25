@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -51,13 +52,17 @@ type Config struct {
 	// ClickRetentionDays deletes click analytics older than this many days.
 	// Zero keeps them until their link is deleted.
 	ClickRetentionDays int
-	SEODomain          string
+	// ExpiredLinkRetentionDays deletes anonymous links this many days after they
+	// expired. Zero keeps them.
+	ExpiredLinkRetentionDays int
+	SEODomain                string
 
 	RateLimitDefault    string
 	RateLimitStorageURI string
 	RateLimitLogin      string
-	// RateLimitLoginAccount is the per-account login budget, applied in
-	// addition to the per-IP RateLimitLogin.
+	// RateLimitLoginAccount is the login budget one client has per account, in
+	// addition to the per-IP RateLimitLogin. All clients together get ten times
+	// as much.
 	RateLimitLoginAccount string
 	// RateLimitLinkUnlock is the per-link budget for password attempts on a
 	// protected link, in addition to the per-IP RateLimitAuth.
@@ -209,6 +214,16 @@ func isPlaceholderSecret(secret string) bool {
 // client cannot pad the header without bound.
 const maxForwardedHops = 20
 
+// cloudflareRanges are the addresses Cloudflare connects from, as published on
+// https://www.cloudflare.com/ips/ and checked on 2026-12-25. Until a new range is
+// added here, TRUSTED_PROXIES can name it.
+var cloudflareRanges, _ = parseTrustedProxies(strings.Fields(`
+	173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18
+	108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17
+	162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+	2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32
+	2a06:98c0::/29 2c0f:f248::/32`))
+
 // Load reads configuration from the environment and validates it.
 func Load() (*Config, error) {
 	baseDir, err := os.Getwd()
@@ -244,7 +259,10 @@ func Load() (*Config, error) {
 		HonorDoNotTrack:        envBool("HONOR_DO_NOT_TRACK", true),
 		AnonymousPoWDifficulty: envInt("ANONYMOUS_POW_DIFFICULTY", 16),
 		ClickRetentionDays:     max(envInt("CLICK_RETENTION_DAYS", 0), 0),
-		SEODomain:              env("SEO_DOMAIN", "redrx.eu"),
+
+		ExpiredLinkRetentionDays: max(envInt("EXPIRED_LINK_RETENTION_DAYS", 30), 0),
+
+		SEODomain: env("SEO_DOMAIN", "redrx.eu"),
 
 		RateLimitDefault:      env("RATELIMIT_DEFAULT", "200 per day;50 per hour"),
 		RateLimitStorageURI:   env("RATELIMIT_STORAGE_URL", "memory://"),
@@ -370,28 +388,18 @@ func (c *Config) IsTrustedProxy(remoteAddr string) bool {
 	if err != nil {
 		host = remoteAddr
 	}
-	return c.isTrustedIP(strings.TrimSpace(host))
+	ip := net.ParseIP(strings.TrimSpace(host))
+	return ip != nil && inRanges(ip, c.TrustedProxies)
 }
 
-func (c *Config) isTrustedIP(host string) bool {
-	if len(c.TrustedProxies) == 0 {
-		return false
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	for _, n := range c.TrustedProxies {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
+func inRanges(ip net.IP, ranges []*net.IPNet) bool {
+	return slices.ContainsFunc(ranges, func(n *net.IPNet) bool { return n.Contains(ip) })
 }
 
 // ClientIPFromForwarded resolves the originating client address from a chain of
-// proxies. The caller must already have established that the immediate peer is
-// trusted.
+// proxies. The caller must already have established that peer, the address that
+// connected to this server, is trusted. An empty result means the chain does not
+// name a client.
 //
 // The typical deployment is Cloudflare -> nginx -> app, which is two hops. In
 // that shape X-Forwarded-For arrives as "<client>, <cloudflare edge>", so the
@@ -399,37 +407,44 @@ func (c *Config) isTrustedIP(host string) bool {
 // the whole internet into the handful of Cloudflare IPs serving this zone and
 // make every per-IP rate limit effectively global.
 //
-// Cloudflare's CF-Connecting-IP always names the true client, so it wins when
-// USE_CLOUDFLARE is on. Otherwise the chain is walked right to left, skipping
-// addresses that are themselves configured proxies, and the first address that
-// is not one is the client.
-func (c *Config) ClientIPFromForwarded(xff, cfConnectingIP string) string {
+// The chain is therefore walked from the peer to the left, skipping configured
+// proxies, and the first address that is not one is the client. With
+// USE_CLOUDFLARE on, reaching a Cloudflare address first means that Cloudflare
+// passed the request on, so its CF-Connecting-IP names the client. A visitor who
+// connects to the proxy directly appears in the chain instead, and whatever that
+// header says is ignored.
+func (c *Config) ClientIPFromForwarded(peer, xff, cfConnectingIP string) string {
+	visitor := ""
 	if c.UseCloudflare {
 		if ip := strings.TrimSpace(cfConnectingIP); net.ParseIP(ip) != nil {
-			return ip
+			visitor = ip
 		}
 	}
 
-	// A real chain is a couple of hops. A long one is either broken or a client
-	// padding the header to bury its own address past the trusted proxies, or to
-	// make the split allocate. Count commas first — that does not allocate — and
-	// fall back to the peer when the chain is implausibly long.
-	if strings.Count(xff, ",")+1 > maxForwardedHops {
-		return ""
-	}
-
-	parts := strings.Split(xff, ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		ip := strings.TrimSpace(parts[i])
-		if net.ParseIP(ip) == nil {
+	// A client can pad the header, but only to the left of what the proxies add,
+	// so the walk normally ends before the padding. The cap bounds it otherwise.
+	hop, rest := peer, xff
+	for range maxForwardedHops {
+		ip := net.ParseIP(hop)
+		switch {
+		case ip == nil:
 			// A malformed hop means the chain cannot be reasoned about; fall
 			// back to the peer rather than trusting a guess.
 			return ""
+		case visitor != "" && inRanges(ip, cloudflareRanges):
+			return visitor
+		case hop != peer && !inRanges(ip, c.TrustedProxies) &&
+			(!c.UseCloudflare || !inRanges(ip, cloudflareRanges)):
+			return hop
 		}
-		if c.isTrustedIP(ip) {
-			continue
+		if rest == "" {
+			// Only trusted hops, so nothing says that Cloudflare was bypassed. A
+			// Cloudflare Tunnel looks like this with TRUSTED_PROXIES=*, and so
+			// does a proxy that sends no X-Forwarded-For.
+			return visitor
 		}
-		return ip
+		i := strings.LastIndexByte(rest, ',')
+		hop, rest = strings.TrimSpace(rest[i+1:]), rest[:max(i, 0)]
 	}
 	return ""
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -126,30 +127,48 @@ func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	}
 }
 
+// TestLoginIsLimitedPerAccount checks that a client guessing passwords is
+// stopped without locking the owner out, and that guesses spread over many
+// clients are stopped as well.
 func TestLoginIsLimitedPerAccount(t *testing.T) {
 	srv, _ := newTestServer(t, func(c *config.Config) {
 		c.RateLimitLogin = "1000 per hour"
-		c.RateLimitLoginAccount = "2 per hour"
+		c.RateLimitLoginAccount = "1 per hour"
 	})
 
 	page := get(t, srv, "/login")
 	cookie := sessionCookie(t, page.Result())
 	token := extractCSRF(t, page.Body.String())
 
-	// Each attempt comes from a different address, so only the per-account
-	// budget can stop the third.
-	var codes []int
-	for _, ip := range []string{"192.0.2.1:1000", "192.0.2.2:1000", "192.0.2.3:1000"} {
-		form := url.Values{"username": {"alice"}, "password": {"wrong"}, "csrf_token": {token}}
-		codes = append(codes, postForm(t, srv, "/login", cookie, form, ip).Code)
+	attempt := func(user, password string, host int) int {
+		form := url.Values{"username": {user}, "password": {password}, "csrf_token": {token}}
+		return postForm(t, srv, "/login", cookie, form, fmt.Sprintf("192.0.2.%d:1000", host)).Code
 	}
-	if codes[0] != http.StatusOK || codes[1] != http.StatusOK || codes[2] != http.StatusTooManyRequests {
-		t.Errorf("login attempts from three IPs = %v, want [200 200 429]", codes)
+
+	if code := attempt("alice", "wrong", 1); code != http.StatusOK {
+		t.Fatalf("first wrong password = %d, want 200", code)
+	}
+	for range 20 {
+		if code := attempt("alice", "wrong", 1); code != http.StatusTooManyRequests {
+			t.Fatalf("wrong password past the client's budget = %d, want 429", code)
+		}
+	}
+	if code := attempt("alice", "alice-password", 2); code != http.StatusSeeOther {
+		t.Fatalf("the owner's login after someone else's wrong passwords = %d, want 303", code)
+	}
+
+	// Two of the account's ten attempts are used. New clients get the other eight.
+	for host := 3; host <= 10; host++ {
+		if code := attempt("alice", "wrong", host); code != http.StatusOK {
+			t.Fatalf("wrong password from client %d = %d, want 200", host, code)
+		}
+	}
+	if code := attempt("alice", "wrong", 11); code != http.StatusTooManyRequests {
+		t.Errorf("wrong password past the account's budget = %d, want 429", code)
 	}
 
 	// Another account is unaffected.
-	form := url.Values{"username": {"bob@example.com"}, "password": {"wrong"}, "csrf_token": {token}}
-	if code := postForm(t, srv, "/login", cookie, form, "192.0.2.4:1000").Code; code != http.StatusOK {
+	if code := attempt("bob@example.com", "wrong", 12); code != http.StatusOK {
 		t.Errorf("a different account was throttled (%d)", code)
 	}
 }

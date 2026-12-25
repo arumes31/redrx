@@ -320,3 +320,71 @@ func TestLastAccessedFollowsConsentAndStatsSetting(t *testing.T) {
 		t.Error("a consented visit did not record the last access time")
 	}
 }
+
+// TestDeletedCodeIsReservedForItsOwner covers the user a request passes on; the
+// store tests cover the rule itself.
+func TestDeletedCodeIsReservedForItsOwner(t *testing.T) {
+	srv, db := newTestServer(t)
+	ctx := t.Context()
+	alice, err := db.UserByLogin(ctx, "alice")
+	if err != nil {
+		t.Fatalf("load alice: %v", err)
+	}
+	bob, err := db.UserByLogin(ctx, "bob@example.com")
+	if err != nil {
+		t.Fatalf("load bob: %v", err)
+	}
+	link := &store.URL{ShortCode: "REUSE1", LongURL: "https://old.example.com/", UserID: &alice.ID}
+	if err := db.CreateURL(ctx, link); err != nil {
+		t.Fatalf("CreateURL: %v", err)
+	}
+	if err := db.DeleteURL(ctx, link.ID); err != nil {
+		t.Fatalf("DeleteURL: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	for name, user := range map[string]*store.User{"a visitor": nil, "bob": bob} {
+		if _, err := srv.resolveShortCode(req, user, "REUSE1", 6); !errors.Is(err, errCodeTaken) {
+			t.Errorf("%s asking for alice's old code: %v, want errCodeTaken", name, err)
+		}
+	}
+	if code, err := srv.resolveShortCode(req, alice, "REUSE1", 6); err != nil || code != "REUSE1" {
+		t.Errorf("alice asking for her old code: %q, %v", code, err)
+	}
+}
+
+func TestExportListsTheUsersLinks(t *testing.T) {
+	srv, db := newTestServer(t)
+	alice, err := db.UserByLogin(t.Context(), "alice")
+	if err != nil {
+		t.Fatalf("load alice: %v", err)
+	}
+	if err := db.CreateURL(t.Context(), &store.URL{ShortCode: "EXPRT1", LongURL: "=cmd()", UserID: &alice.ID}); err != nil {
+		t.Fatalf("CreateURL: %v", err)
+	}
+	rec := getWithCookie(t, srv, "/export-links", login(t, srv, "alice", "alice-password"))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/csv") ||
+		!strings.HasPrefix(body, "Short Code,Long URL,Clicks,Created At,Last Accessed,Expires At\nEXPRT1,'=cmd(),0,") {
+		t.Errorf("export = %d %q\n%s", rec.Code, rec.Header().Get("Content-Type"), body)
+	}
+}
+
+// TestBrokenOffResponseDoesNotLookComplete: an export that fails half way must
+// reach the browser as a failed download.
+func TestBrokenOffResponseDoesNotLookComplete(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "half of the list")
+		_ = http.NewResponseController(w).Flush()
+		panic(http.ErrAbortHandler)
+	})))
+	defer ts.Close()
+	res, err := ts.Client().Get(ts.URL)
+	if err == nil {
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+	}
+	if err == nil {
+		t.Error("the client saw a complete response")
+	}
+}

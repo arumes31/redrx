@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -68,8 +69,12 @@ func (d *DB) URLByShortCode(ctx context.Context, code string) (*URL, error) {
 	return scanURL(d.QueryRow(ctx, "SELECT "+urlColumns+" FROM urls WHERE short_code = ?", code))
 }
 
-func (d *DB) ShortCodeTaken(ctx context.Context, code string) (bool, error) {
-	return d.exists(ctx, "SELECT COUNT(*) FROM urls WHERE short_code = ?", code)
+// ShortCodeTaken reports whether userID cannot have code, because a link uses it
+// or someone else's deleted link did. A userID of 0 stands for no account.
+func (d *DB) ShortCodeTaken(ctx context.Context, code string, userID int64) (bool, error) {
+	return d.exists(ctx, `SELECT (SELECT COUNT(*) FROM urls WHERE short_code = ?) +
+		(SELECT COUNT(*) FROM retired_codes WHERE short_code = ? AND (user_id IS NULL OR user_id <> ?))`,
+		code, code, userID)
 }
 
 func (d *DB) CreateURL(ctx context.Context, u *URL) error {
@@ -139,31 +144,75 @@ func (d *DB) DeleteURL(ctx context.Context, id int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := d.lockURLs(ctx, tx, "id = ?", id); err != nil {
+	if _, err := d.deleteURLs(ctx, tx, "id = ?", id); err != nil {
 		return err
-	}
-	if _, err := tx.ExecContext(ctx, d.rebind("DELETE FROM clicks WHERE url_id = ?"), id); err != nil {
-		return fmt.Errorf("delete clicks: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, d.rebind("DELETE FROM urls WHERE id = ?"), id); err != nil {
-		return fmt.Errorf("delete url: %w", err)
 	}
 	return tx.Commit()
 }
 
-// lockURLs locks the links matching cond until tx ends. Recording a click needs
-// a share lock on its link, so no click can appear between deleting a link's
-// clicks and deleting the link, where the foreign key would reject the second
-// step. SQLite needs nothing here: it has a single connection.
-func (d *DB) lockURLs(ctx context.Context, tx *sql.Tx, cond string, args ...any) error {
-	if d.dialect != Postgres {
-		return nil
+// deleteURLs deletes the links matching cond with their clicks, retires their
+// codes and returns how many links it deleted.
+func (d *DB) deleteURLs(ctx context.Context, tx *sql.Tx, cond string, args ...any) (int64, error) {
+	// Recording a click needs a share lock on its link, so with the links locked
+	// no click can appear between the last two steps, where the foreign key would
+	// reject deleting the link. SQLite needs no lock: it has a single connection.
+	if d.dialect == Postgres {
+		if _, err := tx.ExecContext(ctx,
+			d.rebind("SELECT id FROM urls WHERE "+cond+" ORDER BY id FOR UPDATE"), args...); err != nil {
+			return 0, fmt.Errorf("lock urls: %w", err)
+		}
 	}
-	if _, err := tx.ExecContext(ctx,
-		d.rebind("SELECT id FROM urls WHERE "+cond+" ORDER BY id FOR UPDATE"), args...); err != nil {
-		return fmt.Errorf("lock urls: %w", err)
+	if _, err := tx.ExecContext(ctx, d.rebind(
+		"INSERT INTO retired_codes (short_code, user_id) SELECT short_code, user_id FROM urls WHERE "+cond+
+			" ON CONFLICT (short_code) DO NOTHING"), args...); err != nil {
+		return 0, fmt.Errorf("retire codes: %w", err)
 	}
-	return nil
+	// The clicks go first; SQLite files created by SQLAlchemy have no ON DELETE
+	// CASCADE on this foreign key.
+	if _, err := tx.ExecContext(ctx, d.rebind(
+		"DELETE FROM clicks WHERE url_id IN (SELECT id FROM urls WHERE "+cond+")"), args...); err != nil {
+		return 0, fmt.Errorf("delete clicks: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, d.rebind("DELETE FROM urls WHERE "+cond), args...)
+	if err != nil {
+		return 0, fmt.Errorf("delete urls: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// PurgeExpiredURLs deletes anonymous links that expired before cutoff and
+// reports how many. Links of an account stay: their owner can still extend or
+// delete them. It works in batches for the reason PurgeClicksBefore does.
+func (d *DB) PurgeExpiredURLs(ctx context.Context, cutoff time.Time) (int64, error) {
+	const cond = "user_id IS NULL AND expires_at < ?"
+	at := NewTime(d.dialect, cutoff)
+	var total int64
+	for {
+		ids, err := d.queryIDs(ctx, "SELECT id FROM urls WHERE "+cond+" ORDER BY id LIMIT 100", at)
+		if err != nil || len(ids) == 0 {
+			return total, err
+		}
+		n, err := d.purgeURLs(ctx, ids, cond, at)
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
+func (d *DB) purgeURLs(ctx context.Context, ids []int64, cond string, arg any) (int64, error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	placeholders, args := idList(ids)
+	n, err := d.deleteURLs(ctx, tx, "id IN ("+placeholders+") AND "+cond, append(args, arg)...)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }
 
 // SetURLEnabledToggle flips is_enabled in a single statement and reports the new
@@ -217,6 +266,14 @@ func (d *DB) SetURLEnabledToggle(ctx context.Context, id int64) (bool, error) {
 // one parameter and the query adds one for user_id, so 500 is safe everywhere.
 const deleteBatchSize = 500
 
+// idList returns the placeholders and arguments of an IN clause.
+func idList(ids []int64) (placeholders string, args []any) {
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", len(ids)), ","), args
+}
+
 // DeleteUserURLs removes the given links, ignoring any not owned by the user.
 // It returns the number of links actually deleted. Everything runs in one
 // transaction, matching DeleteURL, so an interruption cannot leave a link's
@@ -233,38 +290,9 @@ func (d *DB) DeleteUserURLs(ctx context.Context, userID int64, ids []int64) (int
 	defer func() { _ = tx.Rollback() }()
 
 	var deleted int64
-	for start := 0; start < len(ids); start += deleteBatchSize {
-		end := start + deleteBatchSize
-		if end > len(ids) {
-			end = len(ids)
-		}
-		chunk := ids[start:end]
-
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
-		args := make([]any, 0, len(chunk)+1)
-		for _, id := range chunk {
-			args = append(args, id)
-		}
-		args = append(args, userID)
-
-		if err := d.lockURLs(ctx, tx, fmt.Sprintf("id IN (%s) AND user_id = ?", placeholders), args...); err != nil {
-			return 0, err
-		}
-
-		// Clear the child rows first; SQLite files created by SQLAlchemy have no
-		// ON DELETE CASCADE on this foreign key.
-		if _, err := tx.ExecContext(ctx, d.rebind(fmt.Sprintf(
-			"DELETE FROM clicks WHERE url_id IN (SELECT id FROM urls WHERE id IN (%s) AND user_id = ?)",
-			placeholders)), args...); err != nil {
-			return 0, err
-		}
-
-		res, err := tx.ExecContext(ctx, d.rebind(fmt.Sprintf(
-			"DELETE FROM urls WHERE id IN (%s) AND user_id = ?", placeholders)), args...)
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
+	for chunk := range slices.Chunk(ids, deleteBatchSize) {
+		placeholders, args := idList(chunk)
+		n, err := d.deleteURLs(ctx, tx, "id IN ("+placeholders+") AND user_id = ?", append(args, userID)...)
 		if err != nil {
 			return 0, err
 		}
@@ -289,15 +317,9 @@ func (d *DB) UserURLs(ctx context.Context, userID int64, limit, offset int) ([]*
 	return collectURLs(rows)
 }
 
-// AllUserURLs returns every link owned by a user, for CSV export.
-func (d *DB) AllUserURLs(ctx context.Context, userID int64) ([]*URL, error) {
-	rows, err := d.Query(ctx, "SELECT "+urlColumns+
-		" FROM urls WHERE user_id = ? ORDER BY created_at DESC, id DESC", userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return collectURLs(rows)
+// EachUserURL calls fn for every link of a user, newest first, for CSV export.
+func (d *DB) EachUserURL(ctx context.Context, userID int64, fn func(*URL) error) error {
+	return d.eachURL(ctx, fn, "SELECT id FROM urls WHERE user_id = ? ORDER BY created_at DESC, id DESC", userID)
 }
 
 func collectURLs(rows *sql.Rows) ([]*URL, error) {
@@ -359,27 +381,56 @@ func (d *DB) DashboardStats(ctx context.Context, userID int64) (*DashboardStats,
 	return &s, nil
 }
 
-// EachURL calls fn for every link, for the phishing sweep. The rows are fully
-// materialised and the query closed before any callback runs: on SQLite the
-// pool is a single connection, so a callback that touched the database while the
-// rows were still open would deadlock.
+// EachURL calls fn for every link, for the phishing sweep.
 func (d *DB) EachURL(ctx context.Context, fn func(*URL) error) error {
-	urls, err := d.allURLs(ctx)
+	return d.eachURL(ctx, fn, "SELECT id FROM urls ORDER BY created_at DESC, id DESC")
+}
+
+// eachURL calls fn for every link idQuery selects. A link with all its rotation
+// targets can take 200 KB, so only the ids are read at once and the links in
+// small batches. No query is open while fn runs: on SQLite's single connection
+// it would block every other request while fn waits for a slow client, and
+// deadlock an fn that uses the database.
+func (d *DB) eachURL(ctx context.Context, fn func(*URL) error, idQuery string, args ...any) error {
+	ids, err := d.queryIDs(ctx, idQuery, args...)
 	if err != nil {
 		return err
 	}
-	for _, u := range urls {
-		if err := fn(u); err != nil {
+	for chunk := range slices.Chunk(ids, 100) {
+		urls, err := d.urlsByID(ctx, chunk)
+		if err != nil {
 			return err
+		}
+		for _, u := range urls {
+			if err := fn(u); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// allURLs reads every link into memory, closing the query before returning so
-// the caller can iterate without holding the connection open.
-func (d *DB) allURLs(ctx context.Context) ([]*URL, error) {
-	rows, err := d.Query(ctx, "SELECT "+urlColumns+" FROM urls ORDER BY id")
+func (d *DB) queryIDs(ctx context.Context, query string, args ...any) ([]int64, error) {
+	rows, err := d.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (d *DB) urlsByID(ctx context.Context, ids []int64) ([]*URL, error) {
+	placeholders, args := idList(ids)
+	rows, err := d.Query(ctx, "SELECT "+urlColumns+" FROM urls WHERE id IN ("+placeholders+
+		") ORDER BY created_at DESC, id DESC", args...)
 	if err != nil {
 		return nil, err
 	}

@@ -117,7 +117,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		in.ExpiresAt = &expires
 	}
 
-	code, err := s.resolveShortCode(r, in.CustomCode, in.CodeLength)
+	code, err := s.resolveShortCode(r, user, in.CustomCode, in.CodeLength)
 	if err != nil {
 		if errors.Is(err, errCodeTaken) {
 			form.Errors.add("custom_code", "Code '"+in.CustomCode+"' is already taken.")
@@ -242,10 +242,15 @@ func (s *Server) acceptableURL(target string) bool {
 
 var errCodeTaken = errors.New("short code already taken")
 
-// resolveShortCode returns the custom code when free, otherwise generates one.
-func (s *Server) resolveShortCode(r *http.Request, custom string, length int) (string, error) {
+// resolveShortCode returns the custom code when user, nil for a visitor, may have
+// it. Without a custom code it generates one that was never used.
+func (s *Server) resolveShortCode(r *http.Request, user *store.User, custom string, length int) (string, error) {
 	if custom != "" {
-		taken, err := s.db.ShortCodeTaken(r.Context(), custom)
+		var userID int64
+		if user != nil {
+			userID = user.ID
+		}
+		taken, err := s.db.ShortCodeTaken(r.Context(), custom, userID)
 		if err != nil {
 			return "", err
 		}
@@ -255,7 +260,7 @@ func (s *Server) resolveShortCode(r *http.Request, custom string, length int) (s
 		return custom, nil
 	}
 	return shortcode.GenerateUnique(length, func(code string) (bool, error) {
-		return s.db.ShortCodeTaken(r.Context(), code)
+		return s.db.ShortCodeTaken(r.Context(), code, 0)
 	})
 }
 
@@ -292,11 +297,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// spread over many addresses, so each account gets its own budget too.
 	// Unknown logins are counted the same way, keyed on the submitted string,
 	// so the limit cannot be used to tell which accounts exist.
+	//
+	// A single budget would let anyone lock the owner out by guessing wrong, so
+	// each client has its own, and only the larger one counts them all. A client
+	// that has spent its own no longer adds to the larger one.
 	account := "login:" + strings.ToLower(login)
 	if user != nil {
 		account = "user:" + strconv.FormatInt(user.ID, 10)
 	}
-	if !s.allowAccount(w, r, "login_account", account) {
+	client := rateLimitClient(s.geo.ClientIP(r))
+	if !s.allowAccount(w, r, "login_account_client", account+" "+client) ||
+		!s.allowKeyed(w, r, "login_account", account, s.limits.LoginAccountTotal) {
 		return
 	}
 
@@ -751,23 +762,13 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleExportLinks(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 
-	links, err := s.db.AllUserURLs(r.Context(), user.ID)
-	if err != nil {
-		s.log.Error("export links", "error", err)
-		s.renderError(w, r, http.StatusInternalServerError)
-		return
-	}
-
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="my_links.csv"`)
-	w.WriteHeader(http.StatusOK)
 
 	cw := csv.NewWriter(w)
-	defer cw.Flush()
-
 	_ = cw.Write([]string{"Short Code", "Long URL", "Clicks", "Created At", "Last Accessed", "Expires At"})
-	for _, l := range links {
-		_ = cw.Write([]string{
+	err := s.db.EachUserURL(r.Context(), user.ID, func(l *store.URL) error {
+		return cw.Write([]string{
 			sanitizeCSVField(l.ShortCode),
 			sanitizeCSVField(l.LongURL),
 			sanitizeCSVField(l.ClicksCount),
@@ -775,7 +776,14 @@ func (s *Server) handleExportLinks(w http.ResponseWriter, r *http.Request) {
 			sanitizeCSVField(optionalTime(l.LastAccessedAt)),
 			sanitizeCSVField(optionalTime(l.ExpiresAt)),
 		})
+	})
+	if err != nil {
+		s.log.Error("export links", "error", err)
+		// Part of the list may be on its way already. Break the download off, so
+		// that it fails visibly instead of looking complete.
+		panic(http.ErrAbortHandler)
 	}
+	cw.Flush()
 }
 
 func (s *Server) handleBulkDelete(w http.ResponseWriter, r *http.Request) {

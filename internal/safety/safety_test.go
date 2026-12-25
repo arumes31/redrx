@@ -400,3 +400,23 @@ func TestFeedEntryWithoutDotIsIgnored(t *testing.T) {
 		}
 	}
 }
+
+// TestOtherSpellingsOfAnIPAddressAreRefused lists spellings that browsers open as
+// 1.2.3.4 and that a text comparison with the blocklist would miss.
+func TestOtherSpellingsOfAnIPAddressAreRefused(t *testing.T) {
+	c := New(Options{ManualDomains: []string{"1.2.3.4"}})
+	for _, host := range []string{
+		"1.2.3.4", "1.2.3.4.", "16909060", "0x1020304", "0X1020304", "1.2.772", "1.131844",
+		"0x1.2.3.4", "0x1.0x2.0x3.0x4", "01.02.03.04", "1.2.3.0x4", "1.2.3.4.0x", "[::ffff:1.2.3.4]",
+		"１６９０９０６０", // fullwidth 16909060
+	} {
+		if c.IsSafeURL("http://" + host + "/") {
+			t.Errorf("host %q was accepted", host)
+		}
+	}
+	for _, host := range []string{"1.2.3.5", "[2001:db8::1]", "4.example", "1.2.3.4.example", "0x1.example", "example.x0"} {
+		if !c.IsSafeURL("http://" + host + "/") {
+			t.Errorf("host %q was refused", host)
+		}
+	}
+}

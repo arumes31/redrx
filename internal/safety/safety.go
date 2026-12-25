@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -111,6 +112,8 @@ func New(opts Options) *Checker {
 	}
 }
 
+var numericLabel = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
+
 // normalizeDomain canonicalizes blocklist entries to the same representation
 // parseHost returns for URL hostnames. Entries that cannot be canonicalized are
 // returned as an empty string.
@@ -146,6 +149,12 @@ func canonicalHost(host string) (string, bool) {
 	// One spelling per address, so "2001:0db8::0001" matches "2001:db8::1".
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), true
+	}
+	// Browsers read any host that ends in a number as an IPv4 address: 16909060,
+	// 0x1020304 and 1.2.772 all mean 1.2.3.4. Only the usual spelling is accepted,
+	// so a blocked address cannot hide behind another one.
+	if numericLabel.MatchString(host[strings.LastIndexByte(host, '.')+1:]) {
+		return "", false
 	}
 	for label := range strings.SplitSeq(host, ".") {
 		if label == "" || len(label) > maxLabelLen {
