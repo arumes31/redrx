@@ -361,3 +361,20 @@ func TestFetchAcceptsFeedAtCap(t *testing.T) {
 		t.Fatalf("fetch at the cap = %d bytes, %v; want %d bytes, nil", len(body), err, maxFeedBytes)
 	}
 }
+
+func TestFeedEntryWithoutDotIsIgnored(t *testing.T) {
+	domains, _, err := parseDomainList(strings.NewReader("com\n0.0.0.0 localhost\nevil.example\n2001:db8::1\n"))
+	if err != nil {
+		t.Fatalf("parseDomainList: %v", err)
+	}
+	for _, d := range []string{"com", "localhost"} {
+		if _, ok := domains[d]; ok {
+			t.Errorf("%q was stored and would block everything below it", d)
+		}
+	}
+	for _, d := range []string{"evil.example", "2001:db8::1"} {
+		if _, ok := domains[d]; !ok {
+			t.Errorf("%q is missing", d)
+		}
+	}
+}

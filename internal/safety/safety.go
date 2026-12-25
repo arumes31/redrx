@@ -385,7 +385,9 @@ func scanDomains(r io.Reader, visit func(domain string)) (int, error) {
 				invalid = true
 				continue
 			}
-			if domain == "localhost" {
+			// A single label is no phishing domain: "localhost" is hosts-file
+			// boilerplate, and a stray "com" would block every .com link.
+			if !strings.ContainsAny(domain, ".:") {
 				continue
 			}
 			visit(domain)
