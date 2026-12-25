@@ -1,6 +1,9 @@
 package security
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Vectors produced by Werkzeug 3.1.8, the version the Python deployment ran.
 // They guard the promise that existing accounts keep logging in.
@@ -101,4 +104,25 @@ func TestNeedsRehash(t *testing.T) {
 	if NeedsRehash(werkzeugVectors[0].hash) {
 		t.Error("current-default scrypt hash should not be flagged for upgrade")
 	}
+}
+
+func TestScryptWaitsForAFreeSlot(t *testing.T) {
+	for range cap(scryptSlots) {
+		scryptSlots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		CheckPasswordHash("scrypt:2:1:1$salt$00", "password") // cheapest cost
+	}()
+
+	select {
+	case <-done:
+		t.Error("scrypt ran although every slot was taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+	for range cap(scryptSlots) {
+		<-scryptSlots
+	}
+	<-done
 }
