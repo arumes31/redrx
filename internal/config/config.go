@@ -441,7 +441,8 @@ func (c *Config) ClientIPFromForwarded(peer, xff, cfConnectingIP string) string 
 			return visitor
 		}
 		// Cloudflare's visitors have public addresses, so a private one is another
-		// hop of the operator's, such as a tunnel in front of nginx.
+		// hop of the operator's, such as a tunnel in front of nginx. A visitor on
+		// the local network looks the same, so they can forge the header.
 		internal := visitor != "" && (ip.IsPrivate() || ip.IsLoopback())
 		if hop != peer && !cloudflare && !internal && !inRanges(ip, c.TrustedProxies) {
 			return hop

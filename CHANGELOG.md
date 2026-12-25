@@ -25,7 +25,7 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - Published placeholder values for `SECRET_KEY` are refused. `ALLOW_WEAK_SECRET_KEY=true` allows them during a migration (#280).
 - Session cookies now carry a revocable id. Older cookies are rejected, so everyone logs in once more after the upgrade (#289).
 - Analytics keep only the host name of a referrer (#316).
-- The Compose files connect the application as the ordinary role `redrx_app` instead of the PostgreSQL superuser. The new service `db-role` creates it and hands over existing tables. `POSTGRES_APP_PASSWORD` can give it its own password.
+- The Compose files connect the application as the ordinary role `redrx_app` instead of the PostgreSQL superuser. The new service `db-role` creates it and hands over existing tables. `POSTGRES_APP_PASSWORD` can give it its own password. If your database password is percent-encoded in `.env`, change it to letters and digits before you take over the new file.
 - `RATELIMIT_LOGIN_ACCOUNT` counts login attempts per client. All clients together get ten times as many, so attempts from one address no longer lock an account.
 - The codes of deleted links stay reserved for their previous owner.
 - Per-IP rate limits count an IPv6 `/64` network as one client.
@@ -57,6 +57,6 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - Access to a password-protected link ends when its password changes or its code is reused (#289).
 - Host names are compared with the blocklist in the form a browser uses (#289).
 - Destinations that spell an IPv4 address unusually, such as `http://16909060/`, are refused.
-- With `USE_CLOUDFLARE=true`, `CF-Connecting-IP` counts only on requests that came through Cloudflare.
+- With `USE_CLOUDFLARE=true`, `CF-Connecting-IP` is ignored when the proxy chain shows a visitor with a public address who did not come through Cloudflare.
 
 [Unreleased]: https://github.com/arumes31/redrx/commits/main
