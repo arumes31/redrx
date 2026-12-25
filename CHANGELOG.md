@@ -24,6 +24,8 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - Published placeholder values for `SECRET_KEY` are refused. `ALLOW_WEAK_SECRET_KEY=true` allows them during a migration (#280).
 - Session cookies now carry a revocable id. Older cookies are rejected, so everyone logs in once more after the upgrade (#289).
 - Analytics keep only the host name of a referrer (#316).
+- Per-IP rate limits count an IPv6 `/64` network as one client.
+- QR logos may have at most 4096 pixels a side.
 
 ### Fixed
 
@@ -31,10 +33,20 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - `docker-compose.ghcr.yml` no longer pins an image digest that was removed from the registry.
 - The Compose files pass every documented application setting from `.env` to the container, including `TRUSTED_PROXIES` and `DISABLE_REGISTRATION`.
 - Rate limits stay in force in memory when Redis fails at runtime (#280).
+- The client address is read from every `X-Forwarded-For` line a trusted proxy sends, not only the first.
+- Links that are being clicked can be deleted on PostgreSQL. Before, a click at the wrong moment made the delete fail.
+- The blocklist refreshes at every `PHISHING_CHECK_INTERVAL`. Before, every second refresh was skipped.
+- SQLite keeps enforcing foreign keys and waiting for locks after a dropped connection.
+- A blocklist entry without a dot, such as a stray `com`, no longer blocks every link below it.
 
 ### Security
 
 - The published image is the one that was scanned, for both architectures. Before, CI compiled it a second time after the scan.
+- The PostgreSQL driver (pgx 5.14.0) fixes three published vulnerabilities. A `DATABASE_URL` with `sslmode=verify-ca` and no root certificate now checks the host name as well, and PostgreSQL 14 is no longer supported.
+- More published example values for `SECRET_KEY` are refused, among them the text `$(openssl rand -hex 32)`.
+- Two-factor setup can only be finished in the session that started it, within ten minutes.
+- Password hashing runs at most four times in parallel, which bounds its memory use.
+- Startup errors no longer repeat the database or Redis URL, which can hold a password.
 - Logging out revokes the session on the server, so a copied cookie stops working (#289).
 - Only canonical local paths are accepted as redirect targets after login (#289).
 - Access to a password-protected link ends when its password changes or its code is reused (#289).
