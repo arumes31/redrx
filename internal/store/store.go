@@ -76,6 +76,14 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
 
+	if dialect == SQLite {
+		// The database file remembers WAL mode, so setting it once is enough.
+		if _, err := sqlDB.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+			sqlDB.Close()
+			return nil, fmt.Errorf("enable WAL mode: %w", err)
+		}
+	}
+
 	return &DB{DB: sqlDB, dialect: dialect}, nil
 }
 
@@ -100,16 +108,19 @@ func parseURL(raw string) (driver, dsn string, d Dialect, err error) {
 // not enough: the driver discards a connection whose query was interrupted, and
 // its replacement would neither enforce foreign keys nor wait for locks.
 func withSQLiteSettings(dsn string) string {
-	if dsn == "" {
+	name, query, _ := strings.Cut(dsn, "?")
+	if name == "" {
 		// SQLAlchemy's spelling of an in-memory database. The driver does not
 		// parse parameters without a name in front of them.
-		dsn = ":memory:"
+		name = ":memory:"
 	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
+	// The driver prefers these short names to _busy_timeout and _foreign_keys, and
+	// the first of two equal names, so the URL cannot switch the settings off.
+	dsn = name + "?_timeout=5000&_fk=1"
+	if query != "" {
+		dsn += "&" + query
 	}
-	return dsn + sep + "_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=1"
+	return dsn
 }
 
 // withConnectTimeout ensures the Postgres DSN caps how long establishing a

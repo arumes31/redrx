@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,24 @@ func TestSQLiteSettingsSurviveReconnect(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s = %s after a reconnect, want %s", pragma, got, want)
+		}
+	}
+}
+
+func TestSQLiteSettingsWinOverTheURL(t *testing.T) {
+	path := filepath.ToSlash(filepath.Join(t.TempDir(), "redrx.db"))
+	db, err := Open(t.Context(), "sqlite:///"+path+"?_fk=0&_foreign_keys=0&_timeout=0&_busy_timeout=0")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+	for pragma, want := range map[string]string{"foreign_keys": "1", "busy_timeout": "5000", "journal_mode": "wal"} {
+		var got string
+		if err := db.QueryRow(t.Context(), "PRAGMA "+pragma).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", pragma, err)
+		}
+		if got != want {
+			t.Errorf("%s = %s, want %s", pragma, got, want)
 		}
 	}
 }
