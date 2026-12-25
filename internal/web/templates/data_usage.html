@@ -43,8 +43,8 @@
 
                 <section class="mb-0">
                     <h2 class="h4 text-info">Data Persistence</h2>
-                    <p class="text-muted">Analytics data is stored in our database to show you click trends{{if .Config.ClickRetentionDays}}, and click records are deleted after {{.Config.ClickRetentionDays}} days{{end}}. Deleting a link deletes its click records with it. Session information for logged-in users is stored in a signed cookie that ends when you log out, and after 30 days at the latest.</p>
-                    <p class="text-muted mb-0">You can delete your account at any time from the security settings. This permanently removes the account, every link it owns and their click records.</p>
+                    <p class="text-muted">Analytics data is stored in our database to show you click trends{{if .Config.ClickRetentionDays}}, and click records are deleted after {{.Config.ClickRetentionDays}} days{{end}}.{{if .Config.ExpiredLinkRetentionDays}} Links created without an account are deleted {{.Config.ExpiredLinkRetentionDays}} days after they expire.{{end}} Deleting a link deletes its click records with it. Session information for logged-in users is stored in a signed cookie that ends when you log out, and after 30 days at the latest.</p>
+                    <p class="text-muted mb-0">You can delete your account at any time from the security settings. This permanently removes the account, every link it owns and their click records. Only the short codes of deleted links stay reserved, so that nobody else can take them over.</p>
                 </section>
             </div>
         </div>

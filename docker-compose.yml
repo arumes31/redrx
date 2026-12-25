@@ -15,7 +15,7 @@ services:
       # signing key: session cookies are HMACed with it, so anyone could forge
       # one for any user id. `:?` makes compose refuse to start without it.
       - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in .env, e.g. openssl rand -hex 32}
-      - DATABASE_URL=postgresql://redrx:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/redrx_db
+      - DATABASE_URL=postgresql://redrx_app:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}}@db:5432/redrx_db
       - BASE_DOMAIN=${BASE_DOMAIN:-localhost:5000}
       - GEOIP_DB_PATH=/usr/share/GeoIP/GeoLite2-Country.mmdb
       - BLOCKED_DOMAINS_PATH=/app/data/blocked_domains.txt
@@ -24,6 +24,7 @@ services:
       - ENABLE_CONSENT_BANNER=${ENABLE_CONSENT_BANNER:-false}
       - HONOR_DO_NOT_TRACK=${HONOR_DO_NOT_TRACK:-true}
       - CLICK_RETENTION_DAYS=${CLICK_RETENTION_DAYS:-0}
+      - EXPIRED_LINK_RETENTION_DAYS=${EXPIRED_LINK_RETENTION_DAYS:-30}
       # REDIS_PASSWORD is embedded in this URL, so keep it URL-safe (alphanumerics).
       - RATELIMIT_STORAGE_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env, e.g. openssl rand -hex 24}@redis:6379
       - RATELIMIT_DEFAULT=${RATELIMIT_DEFAULT:-200 per day;50 per hour}
@@ -57,8 +58,8 @@ services:
       - METRICS_TOKEN
       - METRICS_PUBLIC
     depends_on:
-      db:
-        condition: service_healthy
+      db-role:
+        condition: service_completed_successfully
       redis:
         condition: service_started
     volumes:
@@ -88,11 +89,47 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U redrx -d redrx_db"]
+      # Over TCP: the server that sets up a new volume answers on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U redrx -d redrx_db"]
       interval: 5s
       timeout: 5s
       retries: 5
+      # Setting up a new volume can take a while on a slow disk.
+      start_period: 3m
     restart: always
+
+  # Creates the ordinary database role the application connects as, and hands it
+  # the tables. The owner role above is a superuser that can read files and run
+  # programs in the database container, so only this service and your backups use
+  # it. Runs at every start, changes nothing when all is set, and exits.
+  db-role:
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - PGHOST=db
+      - PGUSER=redrx
+      - PGPASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      - PGDATABASE=redrx_db
+      - APP_PASSWORD=${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv app_password APP_PASSWORD
+        SELECT 'CREATE ROLE redrx_app' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'redrx_app') \gexec
+        ALTER ROLE redrx_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+        GRANT USAGE, CREATE ON SCHEMA public TO redrx_app;
+        SELECT format('ALTER TABLE public.%I OWNER TO redrx_app', tablename) FROM pg_tables
+          WHERE schemaname = 'public' AND tableowner <> 'redrx_app' \gexec
+        SQL
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
   geoip-updater:
     image: maxmindinc/geoipupdate:v8.0.0@sha256:51e70dd6f16cd3e4d845ac02d09940b10772a75b9d741427d235a78570923c1d

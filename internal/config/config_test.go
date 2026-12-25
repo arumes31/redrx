@@ -113,6 +113,7 @@ func TestDefaultsMatchPreviousDeployment(t *testing.T) {
 		{"DisableRegistration", cfg.DisableRegistration, false},
 		{"DisableAnonymousCreate", cfg.DisableAnonymousCreate, false},
 		{"UseCloudflare", cfg.UseCloudflare, false},
+		{"ExpiredLinkRetentionDays", cfg.ExpiredLinkRetentionDays, 30},
 		{"EnableSEO", cfg.EnableSEO, false},
 		{"EnableConsentBanner", cfg.EnableConsentBanner, false},
 		{"HonorDoNotTrack", cfg.HonorDoNotTrack, true},
@@ -343,8 +344,9 @@ func TestTrustedProxyChain(t *testing.T) {
 		t.Error("an arbitrary internet peer must not be trusted")
 	}
 
+	const nginx = "172.18.0.5"
 	// With Cloudflare in front, CF-Connecting-IP names the real visitor.
-	if got := cfg.ClientIPFromForwarded("198.51.100.7, 172.71.1.1", "198.51.100.7"); got != "198.51.100.7" {
+	if got := cfg.ClientIPFromForwarded(nginx, "198.51.100.7, 172.71.1.1", "198.51.100.7"); got != "198.51.100.7" {
 		t.Errorf("client = %q, want the CF-Connecting-IP value", got)
 	}
 
@@ -354,14 +356,14 @@ func TestTrustedProxyChain(t *testing.T) {
 	// USE_CLOUDFLARE=true or list Cloudflare's ranges in TRUSTED_PROXIES;
 	// otherwise every visitor buckets under a few edge addresses.
 	cfg.UseCloudflare = false
-	if got := cfg.ClientIPFromForwarded("198.51.100.7, 172.71.1.1", ""); got != "172.71.1.1" {
+	if got := cfg.ClientIPFromForwarded(nginx, "198.51.100.7, 172.71.1.1", ""); got != "172.71.1.1" {
 		t.Errorf("client = %q; with no CF header and no edge range configured "+
 			"the last hop is all we can identify", got)
 	}
 
 	// Listing the edge range as trusted makes the walk skip it.
 	cfg.TrustedProxies = append(cfg.TrustedProxies, mustCIDR(t, "172.71.0.0/16"))
-	if got := cfg.ClientIPFromForwarded("198.51.100.7, 172.71.1.1", ""); got != "198.51.100.7" {
+	if got := cfg.ClientIPFromForwarded(nginx, "198.51.100.7, 172.71.1.1", ""); got != "198.51.100.7" {
 		t.Errorf("client = %q, want 198.51.100.7 after skipping the trusted hop", got)
 	}
 }
@@ -397,21 +399,52 @@ func TestNonPositiveIntsFallBackToDefault(t *testing.T) {
 	}
 }
 
-// TestForwardedChainCapped rejects an implausibly long X-Forwarded-For by
-// falling back to the peer, so a client cannot pad the header without bound.
+// TestForwardedChainCapped covers an implausibly long X-Forwarded-For: padding
+// cannot hide the address the proxy added, and the walk over it is bounded.
 func TestForwardedChainCapped(t *testing.T) {
-	c := &Config{}
-	parts := make([]string, 0, maxForwardedHops+5)
-	for i := 0; i < maxForwardedHops+5; i++ {
-		parts = append(parts, "203.0.113.1")
+	c := &Config{TrustedProxies: []*net.IPNet{mustCIDR(t, "10.0.0.0/8")}}
+	padding := strings.Repeat("203.0.113.1, ", maxForwardedHops+5)
+	if got := c.ClientIPFromForwarded("10.0.0.1", padding+"198.51.100.7", ""); got != "198.51.100.7" {
+		t.Errorf("client = %q, want the hop the proxy added", got)
 	}
-	if got := c.ClientIPFromForwarded(strings.Join(parts, ", "), ""); got != "" {
-		t.Errorf("client = %q, want the peer fallback for an over-long chain", got)
+	trusted := strings.Repeat("10.0.0.2, ", maxForwardedHops+5)
+	if got := c.ClientIPFromForwarded("10.0.0.1", "198.51.100.7, "+trusted+"10.0.0.2", ""); got != "" {
+		t.Errorf("client = %q, want the peer fallback past the cap", got)
 	}
+}
 
-	// A chain within the cap still resolves.
-	if got := c.ClientIPFromForwarded("198.51.100.7, 172.71.1.1", ""); got != "172.71.1.1" {
-		t.Errorf("client = %q, want the last hop for a normal chain", got)
+// TestCloudflareHeaderNeedsCloudflare checks that CF-Connecting-IP counts only on
+// requests that came through Cloudflare. Anyone who can reach the origin directly
+// can send the header too.
+func TestCloudflareHeaderNeedsCloudflare(t *testing.T) {
+	if len(cloudflareRanges) != 22 {
+		t.Fatalf("%d Cloudflare ranges were parsed, want 22", len(cloudflareRanges))
+	}
+	const visitor, forged = "198.51.100.7", "192.0.2.99"
+	local := []*net.IPNet{mustCIDR(t, "172.18.0.0/16")}
+	everything := []*net.IPNet{mustCIDR(t, "0.0.0.0/0"), mustCIDR(t, "::/0")}
+	for name, c := range map[string]struct {
+		trusted             []*net.IPNet
+		peer, xff, cf, want string
+	}{
+		"Cloudflare, proxy":                 {local, "172.18.0.5", visitor + ", 172.71.1.1", visitor, visitor},
+		"Cloudflare over IPv6, proxy":       {local, "172.18.0.5", visitor + ", 2a06:98c0::1", visitor, visitor},
+		"Cloudflare, two proxies":           {local, "172.18.0.5", visitor + ", 172.71.1.1, 172.18.0.9", visitor, visitor},
+		"Cloudflare, proxy sending only it": {local, "172.18.0.5", "172.71.1.1", visitor, visitor},
+		"Cloudflare without a proxy":        {cloudflareRanges, "172.71.1.1", visitor, visitor, visitor},
+		"tunnel":                            {local, "172.18.0.5", visitor, visitor, visitor},
+		"tunnel, every peer trusted":        {everything, "172.18.0.5", visitor, visitor, visitor},
+		"proxy without X-Forwarded-For":     {local, "172.18.0.5", "", visitor, visitor},
+		"padding sent through Cloudflare":   {local, "172.18.0.5", strings.Repeat("junk, ", 50) + visitor + ", 172.71.1.1", visitor, visitor},
+		"direct, header forged":             {local, "172.18.0.5", visitor, forged, visitor},
+		"direct, both headers forged":       {local, "172.18.0.5", forged + ", 172.71.1.1, " + visitor, forged, visitor},
+		"Cloudflare, header missing":        {local, "172.18.0.5", visitor + ", 172.71.1.1", "", visitor},
+		"Cloudflare, header not an address": {local, "172.18.0.5", visitor + ", 172.71.1.1", "junk", visitor},
+	} {
+		cfg := &Config{UseCloudflare: true, TrustedProxies: c.trusted}
+		if got := cfg.ClientIPFromForwarded(c.peer, c.xff, c.cf); got != c.want {
+			t.Errorf("%s: client = %q, want %q", name, got, c.want)
+		}
 	}
 }
 

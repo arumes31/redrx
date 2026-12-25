@@ -120,7 +120,7 @@ func (s *Server) handleAPIShorten(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	code, err := s.resolveShortCode(r, custom, codeLength)
+	code, err := s.resolveShortCode(r, user, custom, codeLength)
 	if err != nil {
 		if errors.Is(err, errCodeTaken) {
 			apiError(w, http.StatusConflict, "Custom code already taken")

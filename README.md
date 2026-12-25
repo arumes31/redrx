@@ -89,6 +89,7 @@ curl -fsSLo docker-compose.yml \
 BASE_DOMAIN=short.example.com
 SECRET_KEY=$(openssl rand -hex 32)
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
+POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 END
 chmod 600 .env
@@ -203,6 +204,7 @@ Redrx reads environment variables only. These are the ones most people change:
 | `DISABLE_REGISTRATION` | `false` | No | Closes sign-up |
 | `DISABLE_ANONYMOUS_CREATE` | `false` | No | Only signed-in users create links |
 | `CLICK_RETENTION_DAYS` | `0` | No | Deletes older clicks, `0` keeps all |
+| `EXPIRED_LINK_RETENTION_DAYS` | `30` | No | Deletes expired anonymous links after this many days, `0` keeps them |
 
 The [full table](docs/reference.md#-configuration) lists every setting, and [`example.env`](example.env) has a commented template.<a name="-technology-stack"></a><a name="-project-architecture"></a><a name="how-a-redirect-works"></a><a name="-project-structure"></a><a name="running-behind-a-reverse-proxy"></a><a name="-rest-api"></a><a name="authentication"></a><a name="shorten-a-url"></a><a name="query-link-information"></a><a name="-security"></a>
 

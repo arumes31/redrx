@@ -111,6 +111,18 @@ var schema = []table{
 			{"expires_at", "DATETIME NOT NULL", "TIMESTAMP NOT NULL"},
 		},
 	},
+	{
+		// retired_codes holds the codes of deleted links, so nobody else can claim
+		// one and receive the visitors of the old link. They are not hashed: every
+		// six-character code can be tried in seconds.
+		name: "retired_codes",
+		columns: []column{
+			{"short_code", "VARCHAR(20) NOT NULL PRIMARY KEY", "VARCHAR(20) PRIMARY KEY"},
+			// The owner of the deleted link, who may use the code again. NULL for
+			// anonymous links and deleted accounts.
+			{"user_id", "INTEGER", "INTEGER"},
+		},
+	},
 }
 
 // indexes reproduces the indexes the SQLAlchemy models declared. Names match so

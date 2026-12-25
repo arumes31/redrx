@@ -42,9 +42,12 @@ type Server struct {
 type limits struct {
 	Default ratelimit.Rules
 	Login   ratelimit.Rules
-	// LoginAccount is applied per target account on the password and TOTP
-	// login steps, on top of the per-IP Login and Auth limits.
-	LoginAccount ratelimit.Rules
+	// LoginAccount is applied per target account on the TOTP and password
+	// re-check steps, on top of the per-IP limits. The login form is open to
+	// anyone, so there it is applied per account and client, and
+	// LoginAccountTotal, ten times as much, per account.
+	LoginAccount      ratelimit.Rules
+	LoginAccountTotal ratelimit.Rules
 	// LinkUnlock is applied per protected link on its unlock form, on top of
 	// the per-IP Auth limit.
 	LinkUnlock ratelimit.Rules
@@ -113,6 +116,11 @@ func NewServer(opts Options) (*Server, error) {
 		Dashboard:    ratelimit.MustParse("60 per minute"),
 		Export:       ratelimit.MustParse("5 per minute"),
 		Bulk:         ratelimit.MustParse("10 per minute"),
+	}
+
+	for _, rule := range s.limits.LoginAccount {
+		rule.Limit *= 10
+		s.limits.LoginAccountTotal = append(s.limits.LoginAccountTotal, rule)
 	}
 
 	s.handler, err = s.routes()

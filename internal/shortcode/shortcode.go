@@ -80,10 +80,12 @@ func ValidateCustom(code string) (string, error) {
 // Taken reports whether a code already exists.
 type Taken func(code string) (bool, error)
 
-// GenerateUnique retries until it finds a code no existing link uses.
+// GenerateUnique retries until it finds a code nobody has used. The codes of
+// deleted links stay taken, so a short length can fill up: after every five
+// misses it tries one character more.
 func GenerateUnique(length int, taken Taken) (string, error) {
 	for attempt := 0; attempt < 20; attempt++ {
-		code, err := Generate(length)
+		code, err := Generate(length + attempt/5)
 		if err != nil {
 			return "", err
 		}

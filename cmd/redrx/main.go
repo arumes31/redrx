@@ -114,12 +114,11 @@ func run() error {
 		maintainBlocklist(ctx, cfg, checker, db, log)
 	}()
 
-	if cfg.ClickRetentionDays > 0 {
-		bg.Add(1)
-		go func() {
-			defer bg.Done()
-			purgeOldClicks(ctx, cfg.ClickRetentionDays, db, log)
-		}()
+	if days := cfg.ClickRetentionDays; days > 0 {
+		bg.Go(func() { purgeDaily(ctx, "click records", days, db.PurgeClicksBefore, log) })
+	}
+	if days := cfg.ExpiredLinkRetentionDays; days > 0 {
+		bg.Go(func() { purgeDaily(ctx, "expired anonymous links", days, db.PurgeExpiredURLs, log) })
 	}
 
 	httpServer := newHTTPServer(cfg.Listen, srv, slog.NewLogLogger(log.Handler(), slog.LevelWarn))
@@ -296,18 +295,19 @@ func maintainBlocklist(ctx context.Context, cfg *config.Config, checker *safety.
 	}
 }
 
-// purgeOldClicks deletes click analytics older than days, at boot and then once
-// a day, until ctx ends.
-func purgeOldClicks(ctx context.Context, days int, db *store.DB, log *slog.Logger) {
+// purgeDaily has purge delete what is older than days, at boot and then once a
+// day, until ctx ends.
+func purgeDaily(ctx context.Context, what string, days int,
+	purge func(context.Context, time.Time) (int64, error), log *slog.Logger) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	for {
-		n, err := db.PurgeClicksBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
-		switch {
-		case err != nil:
-			log.Warn("click retention purge failed", "error", err)
-		case n > 0:
-			log.Info("deleted click records past the retention period", "count", n, "days", days)
+		n, err := purge(ctx, time.Now().UTC().AddDate(0, 0, -days))
+		if n > 0 {
+			log.Info("deleted "+what+" past the retention period", "count", n, "days", days)
+		}
+		if err != nil {
+			log.Warn("deleting "+what+" failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

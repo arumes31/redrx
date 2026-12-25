@@ -234,6 +234,7 @@ func (s *Server) proxyHeaders(next http.Handler) http.Handler {
 		// Cloudflare.
 		// Join repeated headers: a proxy may add its own line below the client's.
 		client := s.cfg.ClientIPFromForwarded(
+			s.geo.ClientIP(r),
 			strings.Join(r.Header.Values("X-Forwarded-For"), ","),
 			r.Header.Get("CF-Connecting-IP"),
 		)
@@ -367,6 +368,9 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(rec) // a handler breaking off its response; net/http closes the connection
+				}
 				s.log.Error("panic serving request", "path", r.URL.Path, "panic", rec)
 				s.renderError(w, r, http.StatusInternalServerError)
 			}
