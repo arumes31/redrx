@@ -72,6 +72,14 @@ func TestSecurityHeadersAreTight(t *testing.T) {
 	if strings.Contains(csp, "http") || !strings.Contains(csp, "form-action 'self'") {
 		t.Errorf("CSP = %q, want no third-party origins and a form-action", csp)
 	}
+	for name, want := range map[string]string{
+		"X-Frame-Options":        "SAMEORIGIN",
+		"X-Content-Type-Options": "nosniff",
+	} {
+		if got := h.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
 	for _, name := range []string{"Permissions-Policy", "Cross-Origin-Opener-Policy"} {
 		if h.Get(name) == "" {
 			t.Errorf("%s header is missing", name)
