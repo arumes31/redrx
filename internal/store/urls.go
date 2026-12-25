@@ -123,11 +123,6 @@ func (d *DB) PublishURL(ctx context.Context, id int64) error {
 	return err
 }
 
-func (d *DB) SetURLEnabled(ctx context.Context, id int64, enabled bool) error {
-	_, err := d.Exec(ctx, "UPDATE urls SET is_enabled = ? WHERE id = ?", enabled, id)
-	return err
-}
-
 func (d *DB) TouchLastAccessed(ctx context.Context, id int64, at time.Time) error {
 	_, err := d.Exec(ctx, "UPDATE urls SET last_accessed_at = ? WHERE id = ?",
 		NewTime(d.dialect, at), id)

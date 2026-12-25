@@ -530,6 +530,3 @@ func fetch(ctx context.Context, client *http.Client, rawURL string) ([]byte, err
 	}
 	return body, nil
 }
-
-// Enabled reports whether phishing checking is switched on.
-func (c *Checker) Enabled() bool { return c.enabled }

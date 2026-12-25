@@ -144,8 +144,7 @@ func templateFuncs() template.FuncMap {
 			}
 			return t.Unix()
 		},
-		"dict": dict,
-		"seq":  seq,
+		"seq": seq,
 		// deref unwraps an optional timestamp for formatting; the caller has
 		// already checked it is non-nil.
 		"deref": func(t *time.Time) time.Time {
@@ -202,22 +201,6 @@ func timeAgo(t *time.Time) string {
 	default:
 		return "Just now"
 	}
-}
-
-// dict builds a map inline, for passing several values to a sub-template.
-func dict(pairs ...any) (map[string]any, error) {
-	if len(pairs)%2 != 0 {
-		return nil, fmt.Errorf("dict requires an even number of arguments")
-	}
-	m := make(map[string]any, len(pairs)/2)
-	for i := 0; i < len(pairs); i += 2 {
-		key, ok := pairs[i].(string)
-		if !ok {
-			return nil, fmt.Errorf("dict keys must be strings")
-		}
-		m[key] = pairs[i+1]
-	}
-	return m, nil
 }
 
 // seq returns the integers from lo to hi inclusive, for pagination loops.
