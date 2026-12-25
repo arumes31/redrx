@@ -413,6 +413,10 @@ func (c *Checker) Refresh(ctx context.Context) error {
 	if minAge <= 0 {
 		minAge = time.Hour
 	}
+	// The list is written when its download ends, so at the next tick it is
+	// slightly younger than the interval. Without some slack every second
+	// scheduled refresh would be skipped.
+	minAge -= minAge / 10
 	if info, err := os.Stat(c.listPath); err == nil {
 		if time.Since(info.ModTime()) < minAge {
 			return nil
