@@ -103,14 +103,24 @@ func (s *Server) wrap(h handlerFunc) http.Handler {
 func (s *Server) limit(scope string, rules ratelimit.Rules, h handlerFunc) http.Handler {
 	inner := s.wrap(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := s.geo.ClientIP(r)
-		if res := s.limiter.Allow(r.Context(), scope, ip, rules); !res.Allowed {
+		client := rateLimitClient(s.geo.ClientIP(r))
+		if res := s.limiter.Allow(r.Context(), scope, client, rules); !res.Allowed {
 			s.metrics.rateLimited.WithLabelValues(scope).Inc()
 			s.renderRateLimited(w, r, res.RetryAfter)
 			return
 		}
 		inner.ServeHTTP(w, r)
 	})
+}
+
+// rateLimitClient maps an address to the client its requests are counted for. An
+// IPv6 customer usually holds a whole /64, so the /64 counts as one client.
+func rateLimitClient(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil || ip.To4() != nil {
+		return addr
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
 }
 
 // requireLogin rejects anonymous callers, redirecting browsers to the login
@@ -222,8 +232,9 @@ func (s *Server) proxyHeaders(next http.Handler) http.Handler {
 		// Resolve the visitor from the whole chain rather than one entry; see
 		// Config.ClientIPFromForwarded for why the rightmost is wrong behind
 		// Cloudflare.
+		// Join repeated headers: a proxy may add its own line below the client's.
 		client := s.cfg.ClientIPFromForwarded(
-			r.Header.Get("X-Forwarded-For"),
+			strings.Join(r.Header.Values("X-Forwarded-For"), ","),
 			r.Header.Get("CF-Connecting-IP"),
 		)
 		if client != "" {
