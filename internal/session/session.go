@@ -49,9 +49,12 @@ type Data struct {
 	PendingUserID int64  `json:"puid,omitempty"`
 	// PendingEpoch is the user's session epoch when the password was verified,
 	// so revoking sessions also voids a login waiting on its second factor.
-	PendingEpoch int64   `json:"pep,omitempty"`
-	PendingNext  string  `json:"pn,omitempty"`
-	PendingSince int64   `json:"ps,omitempty"`
+	PendingEpoch int64  `json:"pep,omitempty"`
+	PendingNext  string `json:"pn,omitempty"`
+	PendingSince int64  `json:"ps,omitempty"`
+	// TOTPSetup is when this session gave the account password to enroll an
+	// authenticator (see TOTPSetupActive).
+	TOTPSetup    int64   `json:"tsu,omitempty"`
 	PoWChallenge string  `json:"pow,omitempty"`
 	CSRF         string  `json:"csrf,omitempty"`
 	Flashes      []Flash `json:"fl,omitempty"`
@@ -245,6 +248,7 @@ func (s *Session) Login(userID, epoch int64) error {
 	s.Epoch = epoch
 	s.SID = sid
 	s.clearPendingLogin()
+	s.TOTPSetup = 0
 	s.CSRF = ""
 	s.dirty = true
 	return nil
@@ -291,6 +295,19 @@ func (s *Session) clearPendingLogin() {
 	s.PendingEpoch = 0
 	s.PendingNext = ""
 	s.PendingSince = 0
+}
+
+// BeginTOTPSetup records that this session just gave the account password to
+// enroll an authenticator.
+func (s *Session) BeginTOTPSetup() {
+	s.TOTPSetup = time.Now().Unix()
+	s.dirty = true
+}
+
+// TOTPSetupActive reports whether this session may finish an enrollment: it
+// started one within the last ten minutes.
+func (s *Session) TOTPSetupActive() bool {
+	return time.Since(time.Unix(s.TOTPSetup, 0)) <= 10*time.Minute
 }
 
 // SetPoWChallenge replaces the anonymous creation challenge in this session.

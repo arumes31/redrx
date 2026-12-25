@@ -330,6 +330,56 @@ func TestTOTPEnrollmentRequiresPassword(t *testing.T) {
 	}
 }
 
+// TestTOTPConfirmNeedsTheSessionThatStartedSetup checks that an unfinished
+// enrollment cannot be read or completed by a session that never gave the
+// password, while the session that did may still retry a mistyped code.
+func TestTOTPConfirmNeedsTheSessionThatStartedSetup(t *testing.T) {
+	srv, db := newTestServer(t)
+	owner := login(t, srv, "alice", "alice-password")
+	other := login(t, srv, "alice", "alice-password")
+
+	page := getWithCookie(t, srv, "/settings/security", owner)
+	owner = sessionCookieOr(page.Result(), owner)
+	token := extractCSRF(t, page.Body.String())
+	rec := postForm(t, srv, "/settings/totp/start", owner,
+		url.Values{"csrf_token": {token}, "password": {"alice-password"}}, "")
+	owner = sessionCookieOr(rec.Result(), owner)
+	const marker = `user-select-all">`
+	_, rest, found := strings.Cut(rec.Body.String(), marker)
+	if !found {
+		t.Fatalf("no manual setup code on the enrollment page (%d)", rec.Code)
+	}
+	secret, _, _ := strings.Cut(rest, "<")
+	valid, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatalf("generate code: %v", err)
+	}
+
+	page = getWithCookie(t, srv, "/settings/security", other)
+	other = sessionCookieOr(page.Result(), other)
+	otherToken := extractCSRF(t, page.Body.String())
+	for _, code := range []string{"invalid", valid} {
+		rec = postForm(t, srv, "/settings/totp/confirm", other,
+			url.Values{"csrf_token": {otherToken}, "code": {code}}, "")
+		if rec.Code != http.StatusSeeOther || strings.Contains(rec.Body.String(), secret) {
+			t.Errorf("confirm from another session with code %q = %d, want 303 without the secret", code, rec.Code)
+		}
+	}
+	user, err := db.UserByLogin(context.Background(), "alice")
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if user.TOTPEnabled {
+		t.Fatal("a session that never gave the password enabled 2FA")
+	}
+
+	rec = postForm(t, srv, "/settings/totp/confirm", owner,
+		url.Values{"csrf_token": {token}, "code": {"invalid"}}, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("a mistyped code in the enrolling session = %d, want 200 with the setup form", rec.Code)
+	}
+}
+
 // TestMetricsAreClosedWithoutTokenOrOptIn checks that /metrics is not served
 // anonymously by default, whatever the peer address or forwarding headers,
 // and that METRICS_PUBLIC restores anonymous access.

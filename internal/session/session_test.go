@@ -285,3 +285,30 @@ func TestLinkGrantIsBoundToInstanceAndPassword(t *testing.T) {
 }
 
 var testCreated = time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
+
+func TestTOTPSetupExpiresAndEndsWithTheLogin(t *testing.T) {
+	m := NewManager([]byte("secret"), true)
+	s := roundTrip(t, m, func(s *Session) {
+		if err := s.Login(1, 0); err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		if s.TOTPSetupActive() {
+			t.Error("setup is active before it was started")
+		}
+		s.BeginTOTPSetup()
+	})
+	if !s.TOTPSetupActive() {
+		t.Error("a setup just started did not survive the round trip")
+	}
+	s.TOTPSetup = time.Now().Add(-11 * time.Minute).Unix()
+	if s.TOTPSetupActive() {
+		t.Error("an abandoned setup is still active after eleven minutes")
+	}
+	s.BeginTOTPSetup()
+	if err := s.Login(2, 0); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if s.TOTPSetupActive() {
+		t.Error("a setup carried over to another login")
+	}
+}

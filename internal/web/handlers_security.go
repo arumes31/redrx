@@ -151,6 +151,7 @@ func (s *Server) handleTOTPStart(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
 	}
+	sessionFrom(r).BeginTOTPSetup()
 	data := s.newPageData(r)
 	data.Data["totp_secret"] = key.Secret()
 	data.Data["totp_qr"] = qrData
@@ -160,7 +161,10 @@ func (s *Server) handleTOTPStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user, err := s.db.UserByID(r.Context(), userFrom(r).ID)
-	if err != nil || user.TOTPSecret == "" || user.TOTPEnabled {
+	// An unfinished setup stays stored, and this handler shows its secret again
+	// after a wrong code, so only the session that gave the password in
+	// handleTOTPStart may continue it.
+	if err != nil || user.TOTPSecret == "" || user.TOTPEnabled || !sessionFrom(r).TOTPSetupActive() {
 		sessionFrom(r).AddFlash("warning", "Start two-factor setup before confirming it.")
 		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
 		return
