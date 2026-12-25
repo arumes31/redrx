@@ -16,8 +16,8 @@ services:
       # signing key: session cookies are HMACed with it, so anyone could forge
       # one for any user id. `:?` makes compose refuse to start without it.
       - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in .env, e.g. openssl rand -hex 32}
-      # The password is embedded in this URL, so it must be URL-safe: use
-      # only alphanumerics, or percent-encode reserved characters (@ : / ? # etc.).
+      # The password is embedded in this URL and also used as it is by db-role, so
+      # use only letters and digits. Percent-encoding does not work.
       - DATABASE_URL=postgresql://redrx_app:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}}@db:5432/${POSTGRES_DB:-redrx_db}
       - BASE_DOMAIN=${BASE_DOMAIN:?set BASE_DOMAIN in .env to the host that serves the links}
       - GEOIP_DB_PATH=/usr/share/GeoIP/GeoLite2-Country.mmdb

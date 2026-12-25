@@ -182,7 +182,7 @@ func (d *DB) deleteURLs(ctx context.Context, tx *sql.Tx, cond string, args ...an
 
 // PurgeExpiredURLs deletes anonymous links that expired before cutoff and
 // reports how many. Links of an account stay: their owner can still extend or
-// delete them. It works in batches for the reason PurgeClicksBefore does.
+// delete them. It works in batches for the reason purgeClicks does.
 func (d *DB) PurgeExpiredURLs(ctx context.Context, cutoff time.Time) (int64, error) {
 	const cond = "user_id IS NULL AND expires_at < ?"
 	at := NewTime(d.dialect, cutoff)
@@ -192,7 +192,12 @@ func (d *DB) PurgeExpiredURLs(ctx context.Context, cutoff time.Time) (int64, err
 		if err != nil || len(ids) == 0 {
 			return total, err
 		}
-		n, err := d.purgeURLs(ctx, ids, cond, at)
+		placeholders, args := idList(ids)
+		// First and separately, because a link can have any number of clicks.
+		if _, err := d.purgeClicks(ctx, "url_id IN ("+placeholders+")", args...); err != nil {
+			return total, err
+		}
+		n, err := d.purgeURLs(ctx, "id IN ("+placeholders+") AND "+cond, append(args, at)...)
 		total += n
 		if err != nil {
 			return total, err
@@ -200,15 +205,14 @@ func (d *DB) PurgeExpiredURLs(ctx context.Context, cutoff time.Time) (int64, err
 	}
 }
 
-func (d *DB) purgeURLs(ctx context.Context, ids []int64, cond string, arg any) (int64, error) {
+func (d *DB) purgeURLs(ctx context.Context, cond string, args ...any) (int64, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	placeholders, args := idList(ids)
-	n, err := d.deleteURLs(ctx, tx, "id IN ("+placeholders+") AND "+cond, append(args, arg)...)
+	n, err := d.deleteURLs(ctx, tx, cond, args...)
 	if err != nil {
 		return 0, err
 	}

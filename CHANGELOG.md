@@ -12,7 +12,7 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - Password change, account deletion and "Log out everywhere" in the security settings (#280, #316).
 - `CLICK_RETENTION_DAYS` deletes old click records (#316).
 - `RATELIMIT_LOGIN_ACCOUNT` limits login attempts per account (#280), and `RATELIMIT_LINK_PASSWORD` limits password attempts per link (#316).
-- `EXPIRED_LINK_RETENTION_DAYS` deletes links created without an account 30 days after they expired. Set it to `0` before the upgrade to keep them.
+- `EXPIRED_LINK_RETENTION_DAYS` deletes links created without an account 30 days after they expired. Set it to `0` before the upgrade to keep them; older Compose files do not take it from `.env`.
 - `METRICS_TOKEN` protects `/metrics` with a bearer token (#280).
 - Audit log records for logins and account changes (#316).
 
@@ -26,7 +26,7 @@ There is no tagged release yet. This list covers the main changes since the rewr
 - Session cookies now carry a revocable id. Older cookies are rejected, so everyone logs in once more after the upgrade (#289).
 - Analytics keep only the host name of a referrer (#316).
 - The Compose files connect the application as the ordinary role `redrx_app` instead of the PostgreSQL superuser. The new service `db-role` creates it and hands over existing tables. `POSTGRES_APP_PASSWORD` can give it its own password.
-- `RATELIMIT_LOGIN_ACCOUNT` counts wrong passwords per client. All clients together get ten times as many, so one client can no longer lock an account.
+- `RATELIMIT_LOGIN_ACCOUNT` counts login attempts per client. All clients together get ten times as many, so attempts from one address no longer lock an account.
 - The codes of deleted links stay reserved for their previous owner.
 - Per-IP rate limits count an IPv6 `/64` network as one client.
 - QR logos may have at most 4096 pixels a side.

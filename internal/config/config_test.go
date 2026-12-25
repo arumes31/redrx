@@ -413,6 +413,23 @@ func TestForwardedChainCapped(t *testing.T) {
 	}
 }
 
+// TestUnreadableRetentionKeepsLinks: a typo must not delete anything.
+func TestUnreadableRetentionKeepsLinks(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("SECRET_KEY", "k")
+	t.Setenv("BASE_DOMAIN", "links.example.org")
+	for value, want := range map[string]int{"": 30, "7": 7, "0": 0, "-1": 0, "never": 0, "30d": 0} {
+		t.Setenv("EXPIRED_LINK_RETENTION_DAYS", value)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.ExpiredLinkRetentionDays != want {
+			t.Errorf("%q = %d days, want %d", value, cfg.ExpiredLinkRetentionDays, want)
+		}
+	}
+}
+
 // TestCloudflareHeaderNeedsCloudflare checks that CF-Connecting-IP counts only on
 // requests that came through Cloudflare. Anyone who can reach the origin directly
 // can send the header too.
@@ -436,6 +453,11 @@ func TestCloudflareHeaderNeedsCloudflare(t *testing.T) {
 		"tunnel, every peer trusted":        {everything, "172.18.0.5", visitor, visitor, visitor},
 		"proxy without X-Forwarded-For":     {local, "172.18.0.5", "", visitor, visitor},
 		"padding sent through Cloudflare":   {local, "172.18.0.5", strings.Repeat("junk, ", 50) + visitor + ", 172.71.1.1", visitor, visitor},
+		"tunnel, proxy":                     {local, "172.18.0.5", visitor + ", 10.0.0.7", visitor, visitor},
+		"tunnel on the host, proxy":         {local, "172.18.0.5", visitor + ", 127.0.0.1", visitor, visitor},
+		"tunnel, everything trusted, junk":  {everything, "172.18.0.5", "junk, " + visitor, visitor, visitor},
+		"local visitor, no Cloudflare":      {local, "172.18.0.5", "192.168.1.5", "", "192.168.1.5"},
+		"direct through a tunnel's proxy":   {local, "172.18.0.5", forged + ", " + visitor + ", 10.0.0.7", forged, visitor},
 		"direct, header forged":             {local, "172.18.0.5", visitor, forged, visitor},
 		"direct, both headers forged":       {local, "172.18.0.5", forged + ", 172.71.1.1, " + visitor, forged, visitor},
 		"Cloudflare, header missing":        {local, "172.18.0.5", visitor + ", 172.71.1.1", "", visitor},

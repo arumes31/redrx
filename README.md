@@ -146,7 +146,7 @@ Images are built for `linux/amd64` and `linux/arm64`.
 
 ### Update
 
-[Back up the database](docs/reference.md#storage-backups-and-upgrades) and `.env` first. Then run `docker compose pull && docker compose up -d app`.
+[Back up the database](docs/reference.md#storage-backups-and-upgrades) and `.env` first. To keep anonymous links that expired long ago, set `EXPIRED_LINK_RETENTION_DAYS=0` in the Compose file; files from before December 25, 2026 do not take it from `.env`. Then run `docker compose pull && docker compose up -d app`.
 
 <details>
 <summary><b>Troubleshooting</b></summary>

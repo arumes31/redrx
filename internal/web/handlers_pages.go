@@ -767,7 +767,9 @@ func (s *Server) handleExportLinks(w http.ResponseWriter, r *http.Request) {
 
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"Short Code", "Long URL", "Clicks", "Created At", "Last Accessed", "Expires At"})
+	started := false
 	err := s.db.EachUserURL(r.Context(), user.ID, func(l *store.URL) error {
+		started = true
 		return cw.Write([]string{
 			sanitizeCSVField(l.ShortCode),
 			sanitizeCSVField(l.LongURL),
@@ -779,9 +781,14 @@ func (s *Server) handleExportLinks(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.log.Error("export links", "error", err)
-		// Part of the list may be on its way already. Break the download off, so
-		// that it fails visibly instead of looking complete.
-		panic(http.ErrAbortHandler)
+		if started {
+			// Part of the list may be on its way already. Break the download off,
+			// so that it fails visibly instead of looking complete.
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Del("Content-Disposition")
+		s.renderError(w, r, http.StatusInternalServerError)
+		return
 	}
 	cw.Flush()
 }
