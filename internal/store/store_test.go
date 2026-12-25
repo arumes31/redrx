@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,6 +85,65 @@ func TestURLByShortCodeRejectsNulByte(t *testing.T) {
 		_, err := db.URLByShortCode(ctx, code)
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("URLByShortCode(%q) = %v, want ErrNotFound", code, err)
+		}
+	}
+}
+
+func TestUnsupportedDatabaseURLErrorHidesPassword(t *testing.T) {
+	_, _, _, err := parseURL("mysql://redrx:hunter2@db/redrx")
+	if err == nil {
+		t.Fatal("an unsupported scheme was accepted")
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error repeats the password: %v", err)
+	}
+}
+
+// TestSQLiteSettingsSurviveReconnect guards the per-connection settings. The
+// driver discards a connection whose query was interrupted, which a visitor
+// disconnecting mid-request is enough to cause, and the pool then opens a new
+// one: that connection must enforce foreign keys and wait for locks as well.
+func TestSQLiteSettingsSurviveReconnect(t *testing.T) {
+	db := openLegacyFixture(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	// Never finishes on its own, so only the interrupt can end it.
+	var n int64
+	if err := db.QueryRow(ctx,
+		"WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c").Scan(&n); err == nil {
+		t.Fatal("the endless query returned a result")
+	}
+
+	for pragma, want := range map[string]string{
+		"foreign_keys": "1",
+		"busy_timeout": "5000",
+		"journal_mode": "wal",
+	} {
+		var got string
+		if err := db.QueryRow(t.Context(), "PRAGMA "+pragma).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", pragma, err)
+		}
+		if got != want {
+			t.Errorf("%s = %s after a reconnect, want %s", pragma, got, want)
+		}
+	}
+}
+
+func TestSQLiteSettingsWinOverTheURL(t *testing.T) {
+	path := filepath.ToSlash(filepath.Join(t.TempDir(), "redrx.db"))
+	db, err := Open(t.Context(), "sqlite:///"+path+"?_fk=0&_foreign_keys=0&_timeout=0&_busy_timeout=0")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+	for pragma, want := range map[string]string{"foreign_keys": "1", "busy_timeout": "5000", "journal_mode": "wal"} {
+		var got string
+		if err := db.QueryRow(t.Context(), "PRAGMA "+pragma).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", pragma, err)
+		}
+		if got != want {
+			t.Errorf("%s = %s, want %s", pragma, got, want)
 		}
 	}
 }

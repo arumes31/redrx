@@ -284,6 +284,28 @@ func TestRefreshKeepsListWhenFeedHasNoDomains(t *testing.T) {
 	}
 }
 
+// TestRefreshIsDueAtEveryTick covers the scheduled refresh: a list is written
+// when its download ends, a little after the tick that started it, so at the
+// next tick it is slightly younger than the interval.
+func TestRefreshIsDueAtEveryTick(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("new-evil.com\n"))
+	}))
+	defer srv.Close()
+	path := writeList(t, "evil.com\n")
+	written := time.Now().Add(-24*time.Hour + time.Minute)
+	if err := os.Chtimes(path, written, written); err != nil {
+		t.Fatalf("age list: %v", err)
+	}
+	c := New(Options{Enabled: true, BlockedListPath: path, FeedURLs: []string{srv.URL}, RefreshInterval: 24 * time.Hour})
+	if err := c.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if c.IsSafeURL("https://new-evil.com/") {
+		t.Error("the scheduled refresh was skipped, leaving the list stale for another interval")
+	}
+}
+
 func TestIDNAEquivalentHostsAreBlocked(t *testing.T) {
 	path := writeList(t, "evil.com\n")
 	c := New(Options{Enabled: true, BlockedListPath: path, ManualDomains: []string{"blocked.test"}})
@@ -359,5 +381,22 @@ func TestFetchAcceptsFeedAtCap(t *testing.T) {
 	body, err := fetch(context.Background(), srv.Client(), srv.URL)
 	if err != nil || len(body) != maxFeedBytes {
 		t.Fatalf("fetch at the cap = %d bytes, %v; want %d bytes, nil", len(body), err, maxFeedBytes)
+	}
+}
+
+func TestFeedEntryWithoutDotIsIgnored(t *testing.T) {
+	domains, _, err := parseDomainList(strings.NewReader("com\n0.0.0.0 localhost\nevil.example\n2001:db8::1\n"))
+	if err != nil {
+		t.Fatalf("parseDomainList: %v", err)
+	}
+	for _, d := range []string{"com", "localhost"} {
+		if _, ok := domains[d]; ok {
+			t.Errorf("%q was stored and would block everything below it", d)
+		}
+	}
+	for _, d := range []string{"evil.example", "2001:db8::1"} {
+		if _, ok := domains[d]; !ok {
+			t.Errorf("%q is missing", d)
+		}
 	}
 }

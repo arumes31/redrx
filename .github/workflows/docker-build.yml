@@ -3,6 +3,9 @@ name: Build and Publish Image
 on:
   push:
     branches: [ "main" ]
+    # A release tag vX.Y.Z publishes X.Y.Z, X.Y and latest. GitHub does not
+    # evaluate the path filter below for tag pushes, so a tag always builds.
+    tags: [ "v*.*.*" ]
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
@@ -17,7 +20,7 @@ env:
   # Use a lowercase version of the repository name
   IMAGE_NAME: ${{ github.repository }}
   NODE_VERSION: '24'
-  TERSER_VERSION: '5.49.0'
+  TERSER_VERSION: '5.51.4'
 
 permissions:
   contents: read
@@ -58,7 +61,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Sign the build provenance and store it with the repository.
       id-token: write
+      attestations: write
 
     steps:
       - name: Checkout repository
@@ -106,8 +111,16 @@ jobs:
             exit 1
           fi
 
+      # The build stage cross-compiles; only the few RUN steps of the arm64
+      # runtime stage are emulated. The image is pinned because it runs privileged.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -125,30 +138,58 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}
+          # Branch builds: edge, latest (main only) and sha-<commit>. Release tags:
+          # X.Y.Z, X.Y and latest; a pre-release gets only its own version, because
+          # the default flavor sets latest for stable semver tags alone. The sha tag
+          # is left out there so a release never moves the one main published.
           tags: |
-            type=raw,value=latest
-            type=sha,format=long
+            type=edge
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=long,enable=${{ github.ref_type == 'branch' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
 
-      # Build the image into the local daemon first, so it can be scanned before
-      # anything is published. The layers are cached, so the push build below
-      # reuses them and costs almost nothing.
-      - name: Build image for scanning
+      # Build the images into the local daemon first, so they can be scanned
+      # before anything is published. The daemon loads one platform at a time. The
+      # layers are cached, so the push build below reuses them and costs almost
+      # nothing.
+      - name: Build amd64 image for scanning
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          platforms: linux/amd64
           load: true
           tags: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}:scan
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build arm64 image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}:scan-arm64
+          cache-from: type=gha
+
       # Fail the publish on a CRITICAL or HIGH vulnerability, so :latest is never
       # pushed with a known one. ignore-unfixed keeps an un-patchable base-image
       # CVE from blocking every release until upstream ships a fix.
-      - name: Scan image with Trivy (gate the publish)
+      - name: Scan amd64 image with Trivy (gate the publish)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'image'
           image-ref: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}:scan
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+
+      - name: Scan arm64 image with Trivy (gate the publish)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}:scan-arm64
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
@@ -159,6 +200,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -166,3 +208,12 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Verify with: gh attestation verify oci://ghcr.io/arumes31/redrx:latest -R arumes31/redrx
+      # Kept in GitHub's attestation store, not pushed to the registry, where it
+      # would be an untagged manifest that package-cleanup.yml may prune.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase_image_name }}
+          subject-digest: ${{ steps.push.outputs.digest }}

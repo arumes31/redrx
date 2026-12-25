@@ -43,8 +43,9 @@ func TestLogoutRevokesRetainedCookie(t *testing.T) {
 	}
 }
 
-// enableTestTOTP turns on 2FA for the fixture user with a known secret.
-func enableTestTOTP(t *testing.T, srv *Server, db *store.DB, secret string) *store.User {
+// enableTestTOTP turns on 2FA for the fixture user with a known secret and,
+// optionally, stored recovery code hashes.
+func enableTestTOTP(t *testing.T, srv *Server, db *store.DB, secret string, recoveryHashes ...string) *store.User {
 	t.Helper()
 	ctx := context.Background()
 	user, err := db.UserByLogin(ctx, "alice")
@@ -58,7 +59,7 @@ func enableTestTOTP(t *testing.T, srv *Server, db *store.DB, secret string) *sto
 	if err := db.SetTOTPPending(ctx, user.ID, user.SessionEpoch, sealed); err != nil {
 		t.Fatalf("SetTOTPPending: %v", err)
 	}
-	if err := db.EnableTOTP(ctx, user.ID, sealed, 0, nil); err != nil {
+	if err := db.EnableTOTP(ctx, user.ID, sealed, 0, recoveryHashes); err != nil {
 		t.Fatalf("EnableTOTP: %v", err)
 	}
 	return user

@@ -26,6 +26,15 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Tests of row locks need a real PostgreSQL; without the URL they are skipped.
+    services:
+      postgres:
+        image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +75,8 @@ jobs:
         run: go build ./...
 
       - name: Test
+        env:
+          REDRX_TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
         run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Coverage summary
@@ -100,7 +111,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.14.0
+          version: v2.16.0
           args: --timeout=5m
 
   sast:
@@ -130,7 +141,7 @@ jobs:
       # proxy, so the supply chain is no weaker than the pinned image was.
       - name: Run gosec
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@7b1b5cebe007d62fb58eacb90fc571112939ec30
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           gosec -severity medium -fmt sarif -out gosec.sarif -stdout -verbose=text ./...
 
       - name: Upload gosec SARIF
@@ -160,7 +171,7 @@ jobs:
       # finding here is actionable rather than merely present in the graph.
       - name: Run govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
   dependencies:
@@ -179,8 +190,9 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
+      # verify only checks modules that are in the cache, so fill it first.
       - name: Verify module checksums
-        run: go mod verify
+        run: go mod download && go mod verify
 
       - name: List module graph
         run: go list -m -mod=readonly all
@@ -294,7 +306,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Build without pushing, so a broken Dockerfile fails the pull request
       # rather than the publish job after merge.

@@ -276,23 +276,9 @@ func TestPrivacySignalsSuppressClickAnalytics(t *testing.T) {
 
 func TestRecoveryCodeCompletesTwoFactorLoginOnce(t *testing.T) {
 	srv, db := newTestServer(t)
-	ctx := context.Background()
-	user, err := db.UserByLogin(ctx, "alice")
-	if err != nil {
-		t.Fatalf("load fixture user: %v", err)
-	}
-	secret, err := security.SealAccountSecret(srv.cfg.SecretKey, "JBSWY3DPEHPK3PXP")
-	if err != nil {
-		t.Fatalf("encrypt TOTP secret: %v", err)
-	}
-	if err := db.SetTOTPPending(ctx, user.ID, user.SessionEpoch, secret); err != nil {
-		t.Fatalf("SetTOTPPending: %v", err)
-	}
 	const recovery = "ABCD-EFGH-JKLM"
 	hash := security.RecoveryCodeHash(srv.cfg.SecretKey, recovery)
-	if err := db.EnableTOTP(ctx, user.ID, secret, 0, []string{hash}); err != nil {
-		t.Fatalf("EnableTOTP: %v", err)
-	}
+	user := enableTestTOTP(t, srv, db, "JBSWY3DPEHPK3PXP", hash) // gitleaks:allow -- test fixture
 
 	loginPage := get(t, srv, "/login")
 	cookie := sessionCookie(t, loginPage.Result())
@@ -326,7 +312,7 @@ func TestRecoveryCodeCompletesTwoFactorLoginOnce(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("2FA step = %d Location %q, want 303 /", rec.Code, rec.Header().Get("Location"))
 	}
-	used, err := db.ConsumeRecoveryCode(ctx, user.ID, hash)
+	used, err := db.ConsumeRecoveryCode(context.Background(), user.ID, hash)
 	if err != nil {
 		t.Fatalf("check consumed recovery code: %v", err)
 	}
@@ -677,23 +663,6 @@ func TestAPIReadsLegacyLink(t *testing.T) {
 	}
 }
 
-func TestSecurityHeadersArePresent(t *testing.T) {
-	srv, _ := newTestServer(t)
-	rec := get(t, srv, "/")
-
-	for header, want := range map[string]string{
-		"X-Frame-Options":        "SAMEORIGIN",
-		"X-Content-Type-Options": "nosniff",
-	} {
-		if got := rec.Header().Get(header); got != want {
-			t.Errorf("%s = %q, want %q", header, got, want)
-		}
-	}
-	if rec.Header().Get("Content-Security-Policy") == "" {
-		t.Error("Content-Security-Policy header is missing")
-	}
-}
-
 // TestRateLimitReturns429 also covers the RATELIMIT_* config plumbing, since
 // the limit under test is the one parsed from configuration.
 func TestRateLimitReturns429(t *testing.T) {
@@ -912,30 +881,21 @@ func TestAPIRejectsDuplicateCustomCodeWithConflict(t *testing.T) {
 func TestAPIRejectsOversizedRequestBody(t *testing.T) {
 	srv, _ := newTestServer(t, func(c *config.Config) { c.MaxUploadSize = 64 })
 
-	body := `{"long_url":"https://example.com/","padding":"` + strings.Repeat("x", 128) + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/shorten", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-KEY", "11111111-2222-3333-4444-555555555555")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
+	for name, body := range map[string]string{
+		"oversized object":        `{"long_url":"https://example.com/","padding":"` + strings.Repeat("x", 128) + `"}`,
+		"oversized trailing data": `{"long_url":"https://example.com/"}` + strings.Repeat(" ", 128),
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/shorten", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-API-KEY", "11111111-2222-3333-4444-555555555555")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Errorf("status = %d, want 413; body: %s", rec.Code, truncateBody(rec.Body.String()))
-	}
-}
-
-func TestAPIRejectsTrailingOversizedData(t *testing.T) {
-	srv, _ := newTestServer(t, func(c *config.Config) { c.MaxUploadSize = 64 })
-
-	body := `{"long_url":"https://example.com/"}` + strings.Repeat(" ", 128)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/shorten", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-KEY", "11111111-2222-3333-4444-555555555555")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Errorf("status = %d, want 413; body: %s", rec.Code, truncateBody(rec.Body.String()))
+			if rec.Code != http.StatusRequestEntityTooLarge {
+				t.Errorf("status = %d, want 413; body: %s", rec.Code, truncateBody(rec.Body.String()))
+			}
+		})
 	}
 }
 

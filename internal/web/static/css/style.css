@@ -82,9 +82,7 @@ body {
 
 /* Placeholders default to a low-contrast grey on these dark controls; set an
    explicit, legible colour (and reset Firefox's reduced placeholder opacity). */
-.form-control::placeholder,
-.form-control-color::placeholder,
-.form-select::placeholder {
+.form-control::placeholder {
     color: rgba(255, 255, 255, 0.7);
     opacity: 1;
 }
@@ -97,7 +95,7 @@ body {
     -webkit-text-fill-color: #fff;
     opacity: 1;
 }
-.form-control:disabled::placeholder, .form-select:disabled::placeholder {
+.form-control:disabled::placeholder {
     color: rgba(255, 255, 255, 0.7);
     -webkit-text-fill-color: rgba(255, 255, 255, 0.7);
 }

@@ -15,9 +15,9 @@ import (
 	// md5 and sha1 are here to *verify* hashes Werkzeug wrote years ago, not to
 	// create new ones: GeneratePasswordHash only ever emits scrypt. Dropping
 	// them would lock out any account still on a legacy digest.
-	"crypto/md5" // #nosec G501
+	"crypto/md5" // #nosec G501 -- verifies legacy hashes only, see above
 	"crypto/rand"
-	"crypto/sha1" // #nosec G505
+	"crypto/sha1" // #nosec G505 -- verifies legacy hashes only, see above
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -55,6 +55,16 @@ const (
 
 var errBadHash = errors.New("security: malformed password hash")
 
+// scryptSlots bounds how many scrypt runs hold memory at once. Each takes about
+// 32 MB at the default cost, so parallel requests could otherwise exhaust it.
+var scryptSlots = make(chan struct{}, 4)
+
+func scryptKey(password, salt string, n, r, p, keyLen int) ([]byte, error) {
+	scryptSlots <- struct{}{}
+	defer func() { <-scryptSlots }()
+	return scrypt.Key([]byte(password), []byte(salt), n, r, p, keyLen)
+}
+
 // GenerateSalt returns a Werkzeug-style alphanumeric salt.
 func GenerateSalt() (string, error) {
 	b := make([]byte, saltLength)
@@ -75,7 +85,7 @@ func GeneratePasswordHash(password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dk, err := scrypt.Key([]byte(password), []byte(salt), scryptN, scryptR, scryptP, scryptKeyLen)
+	dk, err := scryptKey(password, salt, scryptN, scryptR, scryptP, scryptKeyLen)
 	if err != nil {
 		return "", err
 	}
@@ -139,7 +149,7 @@ func derive(method, salt, password string, wantLen int) ([]byte, error) {
 		if wantLen <= 0 {
 			wantLen = scryptKeyLen
 		}
-		return scrypt.Key([]byte(password), []byte(salt), n, r, p, wantLen)
+		return scryptKey(password, salt, n, r, p, wantLen)
 
 	case strings.HasPrefix(method, "pbkdf2:"):
 		newHash, iter, err := parsePBKDF2Params(method)

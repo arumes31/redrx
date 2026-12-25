@@ -15,7 +15,7 @@
 | QR codes | `skip2/go-qrcode` with `golang.org/x/image` for logo overlays |
 | Metrics | Prometheus `client_golang` on `/metrics` |
 | Frontend | Bootstrap 5 (dark), Chart.js and Font Awesome, all vendored and embedded in the binary; no CDN |
-| Packaging | Multi-stage Docker build on Alpine 3.24, published to GHCR |
+| Packaging | Multi-stage Docker build on Alpine 3.25 for `linux/amd64` and `linux/arm64`, published to GHCR |
 
 ---
 
@@ -92,28 +92,31 @@ internal/web/         HTTP handlers, middleware, templates and static assets (em
 
 ## 🔧 Configuration
 
-All settings are environment variables. `example.env` lists them with comments.
+All settings are environment variables. [`example.env`](../example.env) is a commented template.
+
+The supplied Compose files pass these settings from `.env` to the container. They set the database, Redis, GeoIP and blocklist values themselves and leave out `LISTEN_ADDR` and `REDRX_DEBUG`. In your own Compose file, list each setting under `environment:`; one that is only in `.env` never reaches the container. Compose reads `.env` literally and runs no commands in it, so paste generated values instead of `$(openssl ...)`.
 
 | Category | Variable | Default | Description |
 |----------|----------|---------|-------------|
 | **Core** | `SECRET_KEY` | - | Strong cryptographic key for session signing and hashing. Enforced in production; documented placeholder values are refused, and keys under 32 characters log a warning. Rotating it logs everyone out and invalidates stored TOTP secrets and recovery codes. |
 | **Core** | `ALLOW_WEAK_SECRET_KEY` | `false` | Escape hatch that lets an existing deployment boot with a placeholder `SECRET_KEY` while it plans a rotation. |
-| **Domain & URLs** | `BASE_DOMAIN` | `short.example.com` | Base host string used when formatting shortened URLs. |
+| **Domain & URLs** | `BASE_DOMAIN` | `short.example.com` | Public host name (with a port if needed) used in short URLs. Required: outside debug mode the service refuses to start with the default. Requests for any other host, except loopback names, are redirected to it. |
 | **Domain & URLs** | `SHORT_CODE_LENGTH` | `6` | Default length of generated short codes (uppercase letters and digits). |
 | **Domain & URLs** | `EXPIRY_HOURS` | `24` | Default link time-to-live in hours when no explicit expiration is provided. |
 | **QR Codes** | `DEFAULT_QR_COLOR` | `black` | Default foreground color for QR codes (color name or hex, e.g. `#000000`). |
 | **QR Codes** | `DEFAULT_QR_BACKGROUND` | `white` | Default background color for QR codes (color name or hex). |
-| **Database** | `DATABASE_URL` | `sqlite:///db/shortener.db` | PostgreSQL URI (e.g. `postgresql://user:pass@host:5432/db`) or SQLite file URI fallback. |
-| **GeoIP** | `MAXMIND_LICENSE_KEY` | - | Required to download the GeoIP dataset and update in background. |
-| **GeoIP** | `GEOIP_DB_PATH` | `GeoLite2-Country.mmdb` | Filesystem path to the MaxMind GeoLite2-Country database file. |
+| **Database** | `DATABASE_URL` | `sqlite:///<workdir>/db/shortener.db` | PostgreSQL URI (e.g. `postgresql://user:pass@host:5432/db`) or SQLite file URI. The directory of the SQLite file must exist. |
+| **Database** | `POSTGRES_PASSWORD` | - | Compose only, required: password of the bundled PostgreSQL. Keep it URL-safe. |
+| **GeoIP** | `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | - | Compose only: credentials for the `geoip-updater` service, which downloads the GeoIP database. |
+| **GeoIP** | `GEOIP_DB_PATH` | `<workdir>/GeoLite2-Country.mmdb` | Filesystem path to the MaxMind GeoLite2-Country database file. Without the file, countries are not resolved. |
 | **Phishing & Safety** | `ENABLE_PHISHING_CHECK` | `true` | Enables domain protection against real-time blacklists. |
 | **Phishing & Safety** | `ENABLE_AUTO_REMOVE_PHISHING` | `false` | Automatically removes links that redirect to verified phishing domains. |
 | **Phishing & Safety** | `PHISHING_CHECK_INTERVAL` | `24` | Interval in hours between background phishing feed updates. |
 | **Phishing & Safety** | `PHISHING_REMOVE_INTERVAL` | `24` | Interval in hours between background sweeps removing malicious links. |
 | **Phishing & Safety** | `PHISHING_LIST_URLS` | `https://phish.co.za/latest/phishing-domains-ACTIVE.txt` (Phishing.Database active domains) | Comma-separated list of raw blocklist URLs fetched during phishing checks. |
 | **Phishing & Safety** | `BLOCKED_DOMAINS` | - | Comma-separated list of static domains prohibited from being shortened. |
-| **Phishing & Safety** | `BLOCKED_DOMAINS_PATH` | `/app/data/blocked_domains.txt` | Path to persistent text file storing custom blocked domains. |
-| **Limits** | `RATELIMIT_STORAGE_URL` | `redis://redis:6379` | Rate limiting backend. Can fall back to local storage `memory://` in dev. The compose files build it from `REDIS_PASSWORD`. |
+| **Phishing & Safety** | `BLOCKED_DOMAINS_PATH` | `<workdir>/data/blocked_domains.txt` | File the downloaded blocklist is cached in. Every refresh overwrites it, so put your own entries in `BLOCKED_DOMAINS`. |
+| **Limits** | `RATELIMIT_STORAGE_URL` | `memory://` | Rate limiting backend: `memory://` or a `redis://` URL. The compose files build it from `REDIS_PASSWORD`. |
 | **Limits** | `REDIS_PASSWORD` | - | Compose only, required: the password the bundled Redis is started with (`--requirepass`). Keep it URL-safe. |
 | **Limits** | `RATELIMIT_DEFAULT` | `200 per day;50 per hour` | Default rate limit applied across general routes. |
 | **Limits** | `RATELIMIT_CREATE` | `10 per minute` | Rate limit for short link creation requests. |
@@ -138,7 +141,7 @@ All settings are environment variables. `example.env` lists them with comments.
 | **Server** | `LISTEN_ADDR` | `:5000` | Address the HTTP server binds to. |
 | **Server** | `METRICS_TOKEN` | - | When set, `/metrics` requires `Authorization: Bearer <token>`. Unset, `/metrics` returns `403` unless `METRICS_PUBLIC=true`. |
 | **Server** | `METRICS_PUBLIC` | `false` | Serve `/metrics` without a token. Only enable it when the app port is reachable by nothing but your scraper. Ignored when `METRICS_TOKEN` is set. |
-| **Server** | `REDRX_DEBUG` | `false` | Development mode. Relaxes the canonical-domain redirect and allows a fallback `SECRET_KEY`. |
+| **Server** | `REDRX_DEBUG` | `false` | Development mode (legacy name: `FLASK_DEBUG`). Turns off the canonical-domain redirect, HSTS and the `Secure` cookie flag, and allows a fallback `SECRET_KEY`. Never set it on a public instance. |
 
 ### Running behind a reverse proxy
 
@@ -156,6 +159,8 @@ TRUSTED_PROXIES=172.18.0.0/16   # nginx, as redrx sees it
 USE_CLOUDFLARE=true
 ```
 
+With the supplied Compose files, put both in `.env`.
+
 `USE_CLOUDFLARE` matters more than it looks. nginx appends the address it
 received from to `X-Forwarded-For`, so the header arrives as
 `<visitor>, <cloudflare-edge>` — the *last* entry is a Cloudflare server, not
@@ -165,6 +170,62 @@ lets redrx walk back past them; without one of the two, every visitor on the
 internet shares the handful of buckets belonging to the edge servers.
 
 Rate limits use the same syntax as before (`"200 per day;50 per hour"`, `"10 per minute"`, `"5/hour"`). `RATELIMIT_STORAGE_URL` accepts `memory://` or a `redis://` URL; when Redis is configured it also backs the GeoIP lookup cache. If Redis is unreachable at boot the service logs a warning and falls back to in-memory limiting rather than refusing to start, and if it becomes unreachable later each request is counted in memory on that replica, so the limits stay in force (per replica) instead of switching off.
+
+### Storage, backups and upgrades
+
+The container writes to `/app/data` (the blocklist) and, with SQLite, to `/app/db`. Back up the database and `.env` before every upgrade: without the same `SECRET_KEY`, stored 2FA secrets and recovery codes are lost.
+
+```bash
+# PostgreSQL, from the directory of the Compose file
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > redrx-backup.sql
+# Restore into an empty database, before the application starts for the first time
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' < redrx-backup.sql
+
+# SQLite: stop the application so that the copy is consistent
+docker compose stop app && docker compose cp app:/app/db ./redrx-db-backup && docker compose start app
+```
+
+With the published image, upgrade with `docker compose pull && docker compose up -d app`. For a local build, update the checkout and run `docker compose up -d --build web`; its service is called `web`, not `app`, in the backup commands as well. To stay on one build, pin the image to a `sha-<full commit>` tag or, once there are releases, to a version tag.
+
+The application container runs as UID/GID `10001:10001`; it does not support
+`PUID` or `PGID` overrides. A bind mount hides the ownership prepared in the
+image, so existing host directories mounted at `/app/data` or `/app/db` must be
+writable by that UID before the container starts:
+
+```bash
+sudo chown -R 10001:10001 /srv/redrx/data /srv/redrx/db
+sudo find /srv/redrx/data /srv/redrx/db -type d -exec chmod 0750 {} \;
+sudo find /srv/redrx/data /srv/redrx/db -type f -exec chmod 0640 {} \;
+```
+
+Use only the paths you actually bind mount; `/app/db` is needed for SQLite, not
+the PostgreSQL setup in the supplied Compose files. Create new directories with
+the correct ownership so Docker does not create them as root:
+
+```bash
+sudo install -d -o 10001 -g 10001 -m 0750 /srv/redrx/data /srv/redrx/db
+```
+
+A `blocklist_data` volume from a version that ran as root must be migrated once,
+before the new container starts. Refreshes create and rename temporary files in
+`/app/data`, so the mounted directory must be owned by UID/GID `10001:10001`:
+
+```bash
+# local build (docker-compose.yml in this repository, service "web")
+docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
+  --entrypoint sh web -c 'chown -R 10001:10001 /app/data'
+
+# GHCR image, saved as docker-compose.yml like in the README (service "app").
+# In a checkout of this repository add: -f docker-compose.ghcr.yml
+docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN \
+  --entrypoint sh app -c 'chown -R 10001:10001 /app/data'
+```
+
+The GeoIP mount is read-only in the application container. If it is also a host
+bind mount, its directories need execute/read permission and its database files
+need read permission for UID `10001`; keep ownership with the GeoIP updater
+instead of changing it to the application user.
 
 ---
 
@@ -261,8 +322,8 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 - **CSRF:** a per-session token is required on every state-changing request and rotated on login. The JSON API is authenticated by the `X-API-KEY` header only, never by cookie.
 - **Passwords:** scrypt (N=32768, r=8, p=1), at least 8 characters, constant-time comparison, and a dummy hash for unknown users so login timing does not reveal which accounts exist. Legacy hashes are upgraded on login.
 - **Sensitive changes need the password again** (and a 2FA code when enabled): API-key regeneration, 2FA setup and removal, password change, account deletion.
-- **Rate limits:** per IP on every route except logout, `/health`, `/metrics`, `robots.txt` and `sitemap.xml`, plus per account on login, TOTP and re-authentication, and per link on link passwords. Keys built from user input are hashed, so oversized input cannot grow the counter store.
-- **Input handling:** destinations must be absolute `http(s)` URLs of at most 4096 bytes without embedded credentials; request bodies are capped at 1 MB; uploaded logos are size-checked before decoding; SQL is parameterised throughout; templates are auto-escaped; CSV exports neutralise spreadsheet formulas.
+- **Rate limits:** per IP (an IPv6 `/64` counts as one) on every route except logout, `/static/`, `/health`, `/metrics`, `robots.txt` and `sitemap.xml`, plus per account on login, TOTP and re-authentication, and per link on link passwords. Keys built from user input are hashed, so oversized input cannot grow the counter store.
+- **Input handling:** destinations must be absolute `http(s)` URLs of at most 4096 bytes without embedded credentials; request bodies are capped at 1 MB; uploaded logos are size-checked before decoding (at most 4096 pixels a side); SQL is parameterised throughout; templates are auto-escaped; CSV exports neutralise spreadsheet formulas.
 - **HTTP headers:** a Content-Security-Policy limited to the instance's own origin (`form-action`, `frame-ancestors`, `base-uri` and `object-src` included), HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`. Pages rendered for a signed-in user are sent `no-store`.
 - **Privacy:** client IPs are truncated to two octets (IPv4) or two groups (IPv6) before storage, new clicks keep only the host of a referrer (rows written by older versions keep what they stored until deleted), `DNT: 1` is honoured, `CLICK_RETENTION_DAYS` bounds how long clicks are kept, and `ANONYMIZE_LOGS` masks addresses in logs. Users can delete their account with all links and click records.
 - **Audit log:** logins and failures, logout-everywhere, API-key regeneration, 2FA and password changes and account deletions are logged as `audit` events with the user id and client address.
@@ -272,9 +333,11 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 **What the pipeline enforces**
 
 - On every pull request: tests with the race detector, `golangci-lint`, `gosec`, `govulncheck`, CodeQL, Trivy, Gitleaks, a licence check, dependency review and an image scan.
-- Nightly: `govulncheck` and `gosec`, licence drift, and a scan of the published image. CodeQL also runs on a schedule.
+- Nightly: `govulncheck` and `gosec`, licence drift, and a scan of an image built from `main` that night. CodeQL also runs on a schedule.
 - `go.sum` pins a checksum for every dependency and CI runs `go mod verify`; actions and base images are pinned by digest; Dependabot opens daily update PRs.
 - The image runs as a non-root user (UID 10001); the compose files add a read-only root filesystem, drop all capabilities and set `no-new-privileges`. `:latest` is only published after the tests pass and the image scan finds no fixable HIGH or CRITICAL vulnerability.
+- Images are built for `linux/amd64` and `linux/arm64`, and both are scanned before the push. A build of `main` moves `edge` and `latest` and adds `sha-<full commit>`. A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` and `latest`; a pre-release tag publishes only its own version.
+- Published images have a build-provenance attestation. Check it with `gh attestation verify oci://ghcr.io/arumes31/redrx:latest -R arumes31/redrx`.
 
 **Known limits**
 
@@ -284,43 +347,8 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 
 ---
 
-## 🔁 Development Workflow
+<a name="-development-workflow"></a><a name="-coding-standards"></a><a name="-testing"></a>
 
-1. Branch from `main`; direct commits to `main` are not accepted. `@arumes31` owns every path (`.github/CODEOWNERS`).
-2. Make the change with its tests, then run the checks from [Testing](#-testing) and `golangci-lint run ./...` locally.
-3. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) and **CodeQL** must be green. Automated reviewers comment on pull requests from branches of this repository.
-4. Merging to `main` runs **Build and Publish Image**: tests, a Trivy gate, then a push to `ghcr.io/arumes31/redrx`.
+## Development
 
-Commit subjects follow Conventional Commits (`fix:`, `feat:`, `docs:`, `chore(deps):`).
-
----
-
-## 📏 Coding Standards
-
-- `gofmt` formatting and the linters in [`.golangci.yml`](../.golangci.yml) (`staticcheck`, `errcheck`, `revive`, `gocritic`, `errorlint`, `noctx`, `sqlclosecheck` and others) with no new findings.
-- Standard library first: a dependency needs a reason a few lines of code cannot meet. JS, CSS and fonts are vendored under `internal/web/static`, never loaded from a CDN.
-- SQL goes through `internal/store` with `?` placeholders; nothing user-supplied is concatenated into a query.
-- Every state-changing route is registered through `s.limit(...)` so it gets rate limiting, the session and the CSRF check. Routes for signed-in users also go through `requireLogin`, and anything that touches a link checks ownership with `ownedLink`.
-- Comments explain why, not what. A `#nosec` or `//nolint` needs its reason on the same line.
-- Errors are logged server-side and never returned to the client verbatim.
-
----
-
-## 🧪 Testing
-
-```bash
-go test ./...              # full suite
-go test -race ./...        # with the race detector, as CI runs it
-go vet ./...               # static analysis
-golangci-lint run ./...    # linters (CI uses v2.14.0)
-```
-
-Without a local Go toolchain, run the same commands in the build image:
-
-```bash
-docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 go test ./...
-```
-
-Tests are standard `testing` table and scenario tests next to the code they cover. The web tests drive the real handler stack through `httptest` against a copy of `internal/store/testdata/legacy_python.db`, a SQLite file written by the previous Python application, which proves that existing databases, password hashes and timestamp formats stay compatible. Security behaviour has its own files: `account_security_test.go`, `audit_fixes_test.go` and `hardening_test.go` in `internal/web`.
-
----
+The development workflow, coding standards and test commands are in [CONTRIBUTING.md](../CONTRIBUTING.md).

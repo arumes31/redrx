@@ -164,6 +164,9 @@ func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := d.lockURLs(ctx, tx, "user_id = ?", userID); err != nil {
+		return err
+	}
 	for _, q := range []string{
 		"DELETE FROM clicks WHERE url_id IN (SELECT id FROM urls WHERE user_id = ?)",
 		"DELETE FROM urls WHERE user_id = ?",

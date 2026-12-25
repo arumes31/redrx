@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -71,6 +73,14 @@ func TestSecurityHeadersAreTight(t *testing.T) {
 	csp := h.Get("Content-Security-Policy")
 	if strings.Contains(csp, "http") || !strings.Contains(csp, "form-action 'self'") {
 		t.Errorf("CSP = %q, want no third-party origins and a form-action", csp)
+	}
+	for name, want := range map[string]string{
+		"X-Frame-Options":        "SAMEORIGIN",
+		"X-Content-Type-Options": "nosniff",
+	} {
+		if got := h.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
 	}
 	for _, name := range []string{"Permissions-Policy", "Cross-Origin-Opener-Policy"} {
 		if h.Get(name) == "" {
@@ -277,5 +287,44 @@ func TestDeleteAccountErasesItsData(t *testing.T) {
 	}
 	if n, err := db.PurgeClicksBefore(ctx, time.Now().Add(time.Hour)); err != nil || n == 0 {
 		t.Errorf("purge past the click removed %d (%v), want at least 1", n, err)
+	}
+}
+
+// TestRateLimitClientIdentity checks that a client cannot get a fresh budget by
+// changing the parts of its address that it controls.
+func TestRateLimitClientIdentity(t *testing.T) {
+	for name, vary := range map[string]func(r *http.Request, i int){
+		"addresses in one IPv6 /64": func(r *http.Request, i int) {
+			r.RemoteAddr = fmt.Sprintf("[2001:db8::%d]:1234", i+1)
+		},
+		"own X-Forwarded-For line above the proxy's": func(r *http.Request, i int) {
+			r.Header.Add("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1))
+			r.Header.Add("X-Forwarded-For", "203.0.113.5")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := newTestServer(t, func(c *config.Config) {
+				c.RateLimitLogin = "2 per hour"
+				_, proxy, _ := net.ParseCIDR("192.0.2.0/24") // httptest's peer address
+				c.TrustedProxies = []*net.IPNet{proxy}
+			})
+			var last int
+			for i := range 3 {
+				req := httptest.NewRequest(http.MethodPost, "/login", nil)
+				vary(req, i)
+				rec := httptest.NewRecorder()
+				srv.ServeHTTP(rec, req)
+				last = rec.Code
+			}
+			if last != http.StatusTooManyRequests {
+				t.Errorf("third request = %d, want 429", last)
+			}
+		})
+	}
+	if a, b := rateLimitClient("2001:db8:0:1::1"), rateLimitClient("2001:db8:0:2::1"); a == b {
+		t.Errorf("two /64 networks share the identity %q", a)
+	}
+	if got := rateLimitClient("203.0.113.5"); got != "203.0.113.5" {
+		t.Errorf("IPv4 identity = %q, want the address itself", got)
 	}
 }

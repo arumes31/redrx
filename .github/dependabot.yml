@@ -42,3 +42,19 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+
+  # Keeps the digest pins in the compose files current. A PostgreSQL major needs
+  # a manual data migration and a Redis major a compatibility check, so neither
+  # is proposed.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    labels:
+      - "dependencies"
+      - "docker"
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "redis"
+        update-types: ["version-update:semver-major"]

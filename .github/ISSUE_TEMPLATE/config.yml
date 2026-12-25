@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/arumes31/redrx/security/advisories/new
+    about: Report it privately. Please do not open a public issue.
+  - name: Reference guide
+    url: https://github.com/arumes31/redrx/blob/main/docs/reference.md
+    about: Configuration, reverse proxy setup, upgrades and the REST API.

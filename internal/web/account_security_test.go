@@ -12,7 +12,6 @@ import (
 	"github.com/pquerna/otp/totp"
 
 	"github.com/arumes31/redrx/internal/config"
-	"github.com/arumes31/redrx/internal/security"
 	"github.com/arumes31/redrx/internal/store"
 )
 
@@ -97,22 +96,8 @@ func TestLogoutEverywhereRevokesOtherSessions(t *testing.T) {
 
 func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	srv, db := newTestServer(t)
-	ctx := context.Background()
-	user, err := db.UserByLogin(ctx, "alice")
-	if err != nil {
-		t.Fatalf("load fixture user: %v", err)
-	}
 	const secret = "JBSWY3DPEHPK3PXP"
-	sealed, err := security.SealAccountSecret(srv.cfg.SecretKey, secret)
-	if err != nil {
-		t.Fatalf("encrypt TOTP secret: %v", err)
-	}
-	if err := db.SetTOTPPending(ctx, user.ID, user.SessionEpoch, sealed); err != nil {
-		t.Fatalf("SetTOTPPending: %v", err)
-	}
-	if err := db.EnableTOTP(ctx, user.ID, sealed, 0, nil); err != nil {
-		t.Fatalf("EnableTOTP: %v", err)
-	}
+	enableTestTOTP(t, srv, db, secret)
 	code, err := totp.GenerateCode(secret, time.Now())
 	if err != nil {
 		t.Fatalf("generate code: %v", err)
@@ -236,21 +221,18 @@ func TestMetricsTokenIsEnforcedWhenSet(t *testing.T) {
 	}
 }
 
-// TestEnablingTOTPKeepsCurrentSessionOnly checks that the session epoch bump
-// on a 2FA change revokes other sessions but not the one that made the change.
-func TestEnablingTOTPKeepsCurrentSessionOnly(t *testing.T) {
-	srv, _ := newTestServer(t)
-	current := login(t, srv, "alice", "alice-password")
-	other := login(t, srv, "alice", "alice-password")
-
-	page := getWithCookie(t, srv, "/settings/security", current)
-	current = sessionCookieOr(page.Result(), current)
-	rec := postForm(t, srv, "/settings/totp/start", current,
+// enrollTOTP turns on 2FA through the settings pages and returns the new
+// secret and the session cookie that is current afterwards.
+func enrollTOTP(t *testing.T, srv *Server, cookie *http.Cookie) (string, *http.Cookie) {
+	t.Helper()
+	page := getWithCookie(t, srv, "/settings/security", cookie)
+	cookie = sessionCookieOr(page.Result(), cookie)
+	rec := postForm(t, srv, "/settings/totp/start", cookie,
 		url.Values{"csrf_token": {extractCSRF(t, page.Body.String())}, "password": {"alice-password"}}, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("start TOTP = %d, want 200", rec.Code)
 	}
-	current = sessionCookieOr(rec.Result(), current)
+	cookie = sessionCookieOr(rec.Result(), cookie)
 	body := rec.Body.String()
 	const marker = `user-select-all">`
 	i := strings.Index(body, marker)
@@ -263,12 +245,21 @@ func TestEnablingTOTPKeepsCurrentSessionOnly(t *testing.T) {
 		t.Fatalf("generate code: %v", err)
 	}
 
-	rec = postForm(t, srv, "/settings/totp/confirm", current,
+	rec = postForm(t, srv, "/settings/totp/confirm", cookie,
 		url.Values{"code": {code}, "csrf_token": {extractCSRF(t, body)}}, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "recoveryCodes") {
 		t.Fatalf("confirm TOTP = %d, want 200 with recovery codes", rec.Code)
 	}
-	current = sessionCookieOr(rec.Result(), current)
+	return secret, sessionCookieOr(rec.Result(), cookie)
+}
+
+// TestEnablingTOTPKeepsCurrentSessionOnly checks that the session epoch bump
+// on a 2FA change revokes other sessions but not the one that made the change.
+func TestEnablingTOTPKeepsCurrentSessionOnly(t *testing.T) {
+	srv, _ := newTestServer(t)
+	current := login(t, srv, "alice", "alice-password")
+	other := login(t, srv, "alice", "alice-password")
+	_, current = enrollTOTP(t, srv, current)
 
 	if code := getWithCookie(t, srv, "/dashboard", current).Code; code != http.StatusOK {
 		t.Errorf("the session that enabled 2FA was logged out (%d)", code)
@@ -339,6 +330,56 @@ func TestTOTPEnrollmentRequiresPassword(t *testing.T) {
 	}
 }
 
+// TestTOTPConfirmNeedsTheSessionThatStartedSetup checks that an unfinished
+// enrollment cannot be read or completed by a session that never gave the
+// password, while the session that did may still retry a mistyped code.
+func TestTOTPConfirmNeedsTheSessionThatStartedSetup(t *testing.T) {
+	srv, db := newTestServer(t)
+	owner := login(t, srv, "alice", "alice-password")
+	other := login(t, srv, "alice", "alice-password")
+
+	page := getWithCookie(t, srv, "/settings/security", owner)
+	owner = sessionCookieOr(page.Result(), owner)
+	token := extractCSRF(t, page.Body.String())
+	rec := postForm(t, srv, "/settings/totp/start", owner,
+		url.Values{"csrf_token": {token}, "password": {"alice-password"}}, "")
+	owner = sessionCookieOr(rec.Result(), owner)
+	const marker = `user-select-all">`
+	_, rest, found := strings.Cut(rec.Body.String(), marker)
+	if !found {
+		t.Fatalf("no manual setup code on the enrollment page (%d)", rec.Code)
+	}
+	secret, _, _ := strings.Cut(rest, "<")
+	valid, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatalf("generate code: %v", err)
+	}
+
+	page = getWithCookie(t, srv, "/settings/security", other)
+	other = sessionCookieOr(page.Result(), other)
+	otherToken := extractCSRF(t, page.Body.String())
+	for _, code := range []string{"invalid", valid} {
+		rec = postForm(t, srv, "/settings/totp/confirm", other,
+			url.Values{"csrf_token": {otherToken}, "code": {code}}, "")
+		if rec.Code != http.StatusSeeOther || strings.Contains(rec.Body.String(), secret) {
+			t.Errorf("confirm from another session with code %q = %d, want 303 without the secret", code, rec.Code)
+		}
+	}
+	user, err := db.UserByLogin(context.Background(), "alice")
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if user.TOTPEnabled {
+		t.Fatal("a session that never gave the password enabled 2FA")
+	}
+
+	rec = postForm(t, srv, "/settings/totp/confirm", owner,
+		url.Values{"csrf_token": {token}, "code": {"invalid"}}, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("a mistyped code in the enrolling session = %d, want 200 with the setup form", rec.Code)
+	}
+}
+
 // TestMetricsAreClosedWithoutTokenOrOptIn checks that /metrics is not served
 // anonymously by default, whatever the peer address or forwarding headers,
 // and that METRICS_PUBLIC restores anonymous access.
@@ -367,30 +408,7 @@ func TestMetricsAreClosedWithoutTokenOrOptIn(t *testing.T) {
 // is on, the password alone no longer mints an API key.
 func TestRegeneratingAPIKeyRequiresSecondFactorWhenEnabled(t *testing.T) {
 	srv, _ := newTestServer(t)
-	cookie := login(t, srv, "alice", "alice-password")
-
-	page := getWithCookie(t, srv, "/settings/security", cookie)
-	cookie = sessionCookieOr(page.Result(), cookie)
-	rec := postForm(t, srv, "/settings/totp/start", cookie,
-		url.Values{"csrf_token": {extractCSRF(t, page.Body.String())}, "password": {"alice-password"}}, "")
-	cookie = sessionCookieOr(rec.Result(), cookie)
-	body := rec.Body.String()
-	const marker = `user-select-all">`
-	i := strings.Index(body, marker)
-	if i < 0 {
-		t.Fatalf("no manual setup code on the enrollment page (%d)", rec.Code)
-	}
-	secret, _, _ := strings.Cut(body[i+len(marker):], "<")
-	code, err := totp.GenerateCode(secret, time.Now())
-	if err != nil {
-		t.Fatalf("generate code: %v", err)
-	}
-	rec = postForm(t, srv, "/settings/totp/confirm", cookie,
-		url.Values{"code": {code}, "csrf_token": {extractCSRF(t, body)}}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("confirm TOTP = %d", rec.Code)
-	}
-	cookie = sessionCookieOr(rec.Result(), cookie)
+	secret, cookie := enrollTOTP(t, srv, login(t, srv, "alice", "alice-password"))
 
 	regenerate := func(form url.Values) *httptest.ResponseRecorder {
 		t.Helper()
