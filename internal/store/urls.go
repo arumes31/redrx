@@ -139,6 +139,9 @@ func (d *DB) DeleteURL(ctx context.Context, id int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := d.lockURLs(ctx, tx, "id = ?", id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, d.rebind("DELETE FROM clicks WHERE url_id = ?"), id); err != nil {
 		return fmt.Errorf("delete clicks: %w", err)
 	}
@@ -146,6 +149,21 @@ func (d *DB) DeleteURL(ctx context.Context, id int64) error {
 		return fmt.Errorf("delete url: %w", err)
 	}
 	return tx.Commit()
+}
+
+// lockURLs locks the links matching cond until tx ends. Recording a click needs
+// a share lock on its link, so no click can appear between deleting a link's
+// clicks and deleting the link, where the foreign key would reject the second
+// step. SQLite needs nothing here: it has a single connection.
+func (d *DB) lockURLs(ctx context.Context, tx *sql.Tx, cond string, args ...any) error {
+	if d.dialect != Postgres {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx,
+		d.rebind("SELECT id FROM urls WHERE "+cond+" ORDER BY id FOR UPDATE"), args...); err != nil {
+		return fmt.Errorf("lock urls: %w", err)
+	}
+	return nil
 }
 
 // SetURLEnabledToggle flips is_enabled in a single statement and reports the new
@@ -228,6 +246,10 @@ func (d *DB) DeleteUserURLs(ctx context.Context, userID int64, ids []int64) (int
 			args = append(args, id)
 		}
 		args = append(args, userID)
+
+		if err := d.lockURLs(ctx, tx, fmt.Sprintf("id IN (%s) AND user_id = ?", placeholders), args...); err != nil {
+			return 0, err
+		}
 
 		// Clear the child rows first; SQLite files created by SQLAlchemy have no
 		// ON DELETE CASCADE on this foreign key.
