@@ -1,18 +1,69 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
-<title id="title">Redrx</title><desc id="desc">Short links with security checks and analytics.</desc>
-<defs><linearGradient id="bg"><stop stop-color="#f7faff"/><stop offset="1" stop-color="#e5edf7"/></linearGradient><radialGradient id="halo"><stop stop-color="#b32639" stop-opacity=".33"/><stop offset="1" stop-color="#b32639" stop-opacity="0"/></radialGradient><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#101726" opacity=".06"/></pattern><filter id="blur"><feGaussianBlur stdDeviation="30"/></filter></defs>
-<style>
-@keyframes ambient{0%,100%{transform:translate(0,0)}50%{transform:translate(-35px,10px)}}
-@keyframes draw{from{stroke-dashoffset:420}to{stroke-dashoffset:0}}
-@keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-.halo{animation:ambient 8s ease-in-out infinite}
-.symbol{stroke-dasharray:420;stroke-dashoffset:0;animation:draw 1.5s ease-out both}
-.words{animation:enter .6s .45s ease-out both}
-@media (prefers-reduced-motion: reduce) {*{animation:none!important}}
-</style>
-<rect width="1280" height="320" rx="18" fill="url(#bg)"/><rect width="1280" height="320" rx="18" fill="url(#grid)"/>
-<g class="halo"><ellipse cx="1040" cy="120" rx="350" ry="175" fill="url(#halo)"/><ellipse cx="1110" cy="255" rx="96" ry="46" fill="#b32639" opacity=".09" filter="url(#blur)"/></g>
-<rect x="944" y="58" width="190" height="204" rx="32" fill="#f7faff" stroke="#b32639" stroke-opacity=".35"/>
-<g transform="translate(1039 158)"><path class="symbol" d="M-49 32L-25 8M23-10L48-35M-9-24L4-37Q18-51 34-36Q46-23 32-9L20 3M9 24L-4 37Q-18 51-34 36Q-46 23-32 9L-20-3M-16 17L16-17" fill="none" stroke="#b32639" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
-<g class="words" font-family="system-ui, -apple-system, Segoe UI, sans-serif"><text x="74" y="96" font-size="18" font-weight="650" letter-spacing="3.5" fill="#41506a">URL SHORTENER</text><text x="70" y="183" font-size="79" font-weight="730" letter-spacing="-3.5" fill="#101726">Redrx</text><text x="74" y="234" font-size="27" fill="#41506a">Short links with security checks and analytics.</text></g>
+ <title id="title">Redrx</title>
+ <desc id="desc">
+  Short links, checked at every click.
+ </desc>
+ <defs>
+  <linearGradient id="bg">
+   <stop stop-color="#f7faff"/>
+   <stop offset=".35" stop-color="#dce6f5"/>
+   <stop offset=".65" stop-color="#f2f6fc"/>
+   <stop offset="1" stop-color="#dce6f5"/>
+  </linearGradient>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+   <path d="M32 0H0v32" fill="none" stroke="#101726" stroke-opacity=".05"/>
+  </pattern>
+  <filter id="blur" x="-60%" y="-60%" width="220%" height="220%">
+   <feGaussianBlur stdDeviation="58"/>
+  </filter>
+  <clipPath id="frame">
+   <rect width="1280" height="320" rx="18"/>
+  </clipPath>
+  <clipPath id="typed">
+   <rect class="reveal" x="70" y="200" width="722" height="80"/>
+  </clipPath>
+ </defs>
+ <style>
+  @keyframes shift{0%,100%{transform:translateX(0)}50%{transform:translateX(-900px)}}
+@keyframes drift-a{0%,100%{transform:translate(0,0)}50%{transform:translate(-70px,26px)}}
+@keyframes drift-b{0%,100%{transform:translate(0,0)}50%{transform:translate(60px,-30px)}}
+@keyframes drift-c{0%,100%{transform:translate(0,0)}50%{transform:translate(48px,22px)}}
+@keyframes draw{from{stroke-dashoffset:1.1}to{stroke-dashoffset:0}}
+@keyframes enter{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes type{from{transform:translateX(-716px)}to{transform:translateX(0)}}
+@keyframes blink{0%,30%,70%,100%{opacity:1}50%{opacity:.15}}
+.sky{animation:shift 8s ease-in-out infinite}
+.blob-a{animation:drift-a 9s ease-in-out infinite}
+.blob-b{animation:drift-b 11s ease-in-out infinite}
+.blob-c{animation:drift-c 12s ease-in-out infinite}
+.mark path{stroke-dasharray:1 2;animation:draw 1.5s ease-in-out both}
+.name{animation:enter .6s .8s ease-out both}
+.reveal{animation:type 1.6s 1.4s steps(36) both}
+.caret{animation:type 1.6s 1.4s steps(36) both,blink 4s 3s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+ </style>
+ <g clip-path="url(#frame)">
+  <rect class="sky" width="2200" height="320" fill="url(#bg)"/>
+  <g class="blob-a">
+   <ellipse cx="1060" cy="70" rx="210" ry="110" fill="#b32639" opacity=".3" filter="url(#blur)"/>
+  </g>
+  <g class="blob-b">
+   <ellipse cx="820" cy="300" rx="190" ry="90" fill="#7f9be6" opacity=".34" filter="url(#blur)"/>
+  </g>
+  <g class="blob-c">
+   <ellipse cx="150" cy="20" rx="180" ry="80" fill="#7f9be6" opacity=".24" filter="url(#blur)"/>
+  </g>
+  <rect width="1280" height="320" fill="url(#grid)"/>
+ </g>
+ <rect x="978" y="62" width="196" height="196" rx="40" fill="#f7faff" fill-opacity=".72" stroke="#b32639" stroke-opacity=".4" stroke-width="2"/>
+ <g class="mark" transform="translate(1076 160) scale(1.18)" fill="none" stroke="#b32639" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+  <path pathLength="1" d="M-9-24 4-37q14-14 30 1 12 13-2 27L20 3"/>
+  <path pathLength="1" d="M9 24-4 37q-14 14-30-1-12-13 2-27l12-12"/>
+  <path pathLength="1" d="m-16 17 32-34"/>
+ </g>
+ <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <text class="name" x="68" y="172" font-size="128" font-weight="800" letter-spacing="-5" fill="#101726">Redrx</text>
+  <text x="74" y="249" font-size="46" textLength="712" fill="#33415a" clip-path="url(#typed)">Short links, checked at every click.</text>
+ </g>
+ <rect class="caret" x="796" y="209" width="5" height="50" rx="2.5" fill="#b32639"/>
 </svg>

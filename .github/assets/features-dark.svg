@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="410" viewBox="0 0 840 410" role="img" aria-labelledby="title desc">
+ <title id="title">Redrx features</title>
+ <desc id="desc">
+  Link safety on every click, analytics with truncated IPs, QR codes with your colours and logo, routing by device or rotation, password and expiry controls, and one binary on Postgres or SQLite.
+ </desc>
+ <style>
+  @keyframes enter{from{opacity:.25;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes redraw{0%,55%,100%{stroke-dashoffset:0}75%{stroke-dashoffset:1.1}}
+@keyframes grow{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.55)}}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes lift{0%,60%,100%{transform:translateY(0)}80%{transform:translateY(-6px)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.card{animation:enter .5s ease-out both}
+.c2{animation-delay:.1s}.c3{animation-delay:.2s}.c4{animation-delay:.3s}.c5{animation-delay:.4s}.c6{animation-delay:.5s}
+.redraw{stroke-dasharray:1 2;animation:redraw 6s 2s ease-in-out infinite}
+.bar{transform-box:fill-box;transform-origin:50% 100%;animation:grow 5s 1.5s ease-in-out infinite}
+.b2{animation-delay:2.2s}.b3{animation-delay:2.9s}
+@keyframes fork{0%,40%,100%{opacity:1}70%{opacity:.25}}
+.dot{animation:twinkle 5s 2s ease-in-out infinite}
+.d2{animation-delay:3.2s}
+.lift{animation:lift 6s 2s ease-in-out infinite}
+.fork{animation:fork 6s 1s ease-in-out infinite}
+.f2{animation-delay:4s}
+.float{animation:float 6s 2s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+ </style>
+ <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" fill="#a7b3c9" stroke-linecap="round" stroke-linejoin="round">
+  <g class="card c1">
+   <rect x="1" y="1" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(24 24)" fill="none" stroke="#ff9186" stroke-width="5">
+    <path d="m28 3 23 8v17c0 14-10 23-23 28C15 51 5 42 5 28V11Z"/>
+    <path class="redraw" pathLength="1" d="m18 29 8 8 13-15"/>
+   </g>
+   <text x="24" y="128" font-size="32" font-weight="700" fill="#f3f6fb">Link safety</text>
+   <text x="24" y="166">On every click</text>
+  </g>
+  <g class="card c2">
+   <rect x="287" y="1" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(310 24)" fill="#ff9186">
+    <rect class="bar" x="4" y="30" width="12" height="26" rx="4"/>
+    <rect class="bar b2" x="23" y="16" width="12" height="40" rx="4"/>
+    <rect class="bar b3" x="42" y="3" width="12" height="53" rx="4"/>
+   </g>
+   <text x="310" y="128" font-size="32" font-weight="700" fill="#f3f6fb">Analytics</text>
+   <text x="310" y="166">Truncated IPs</text>
+  </g>
+  <g class="card c3">
+   <rect x="573" y="1" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(596 24)" fill="#ff9186">
+    <g fill="none" stroke="#ff9186" stroke-width="5">
+     <rect x="5" y="5" width="18" height="18" rx="4"/>
+     <rect x="35" y="5" width="18" height="18" rx="4"/>
+     <rect x="5" y="35" width="18" height="18" rx="4"/>
+    </g>
+    <rect class="dot" x="33" y="33" width="9" height="9" rx="2"/>
+    <rect class="dot d2" x="47" y="33" width="9" height="9" rx="2"/>
+    <rect class="dot d2" x="33" y="47" width="9" height="9" rx="2"/>
+    <rect class="dot" x="47" y="47" width="9" height="9" rx="2"/>
+   </g>
+   <text x="596" y="128" font-size="32" font-weight="700" fill="#f3f6fb">QR codes</text>
+   <text x="596" y="166">Colours and logo</text>
+  </g>
+  <g class="card c4">
+   <rect x="1" y="215" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(24 238)" fill="none" stroke="#ff9186" stroke-width="5">
+    <path d="M3 29h17"/>
+    <path class="fork" d="M20 29c14 0 10-17 30-17m-6-8 9 8-9 8"/>
+    <path class="fork f2" d="M20 29c14 0 10 17 30 17m-6-8 9 8-9 8"/>
+   </g>
+   <text x="24" y="342" font-size="32" font-weight="700" fill="#f3f6fb">Routing</text>
+   <text x="24" y="380">Device, rotation</text>
+  </g>
+  <g class="card c5">
+   <rect x="287" y="215" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(310 238)" fill="none" stroke="#ff9186" stroke-width="5">
+    <path class="lift" d="M16 27v-9c0-18 24-18 24 0v9"/>
+    <rect x="6" y="27" width="44" height="29" rx="7" fill="#111a2c"/>
+    <path d="M28 38v7"/>
+   </g>
+   <text x="310" y="342" font-size="32" font-weight="700" fill="#f3f6fb">Controls</text>
+   <text x="310" y="380">Password, expiry</text>
+  </g>
+  <g class="card c6">
+   <rect x="573" y="215" width="266" height="194" rx="20" fill="#111a2c" stroke="#2b3853" stroke-width="2"/>
+   <g transform="translate(596 238)" fill="none" stroke="#ff9186" stroke-width="5">
+    <g class="float">
+     <path d="m28 3 24 13v27L28 56 4 43V16Z"/>
+     <path d="m4 16 24 13 24-13M28 29v27"/>
+    </g>
+   </g>
+   <text x="596" y="342" font-size="32" font-weight="700" fill="#f3f6fb">One binary</text>
+   <text x="596" y="380">Postgres, SQLite</text>
+  </g>
+ </g>
+</svg>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="232" viewBox="0 0 840 232" role="img" aria-labelledby="title desc">
+ <title id="title">How Redrx works</title>
+ <desc id="desc">
+  Three steps: shorten a URL, check it at every click, then count the click and send the visitor on.
+ </desc>
+ <style>
+  @keyframes enter{from{opacity:.25;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes flow{from{stroke-dashoffset:96}to{stroke-dashoffset:0}}
+@keyframes redraw{0%,55%,100%{stroke-dashoffset:0}75%{stroke-dashoffset:1.1}}
+@keyframes nudge{0%,60%,100%{transform:translateX(0)}80%{transform:translateX(7px)}}
+.step{animation:enter .5s ease-out both}
+.s2{animation-delay:.25s}.s3{animation-delay:.5s}
+.flow{stroke-dasharray:14 10;animation:flow 4s linear infinite}
+.redraw{stroke-dasharray:1 2;animation:redraw 6s 2s ease-in-out infinite}
+.nudge{animation:nudge 6s 3s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+ </style>
+ <g fill="none" stroke="#b32639" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <path class="flow" d="M236 116h58"/>
+  <path d="m284 104 13 12-13 12"/>
+  <path class="flow" d="M546 116h58"/>
+  <path d="m594 104 13 12-13 12"/>
+ </g>
+ <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" text-anchor="middle" fill="#41506a" stroke-linecap="round" stroke-linejoin="round">
+  <g class="step s1">
+   <rect x="1" y="1" width="222" height="230" rx="20" fill="#ffffff" stroke="#cbd6e6" stroke-width="2"/>
+   <g transform="translate(112 66) scale(.8)" fill="none" stroke="#b32639" stroke-width="7">
+    <path d="M-9-24 4-37q14-14 30 1 12 13-2 27L20 3M9 24-4 37q-14 14-30-1-12-13 2-27l12-12m4 20 32-34"/>
+   </g>
+   <text x="112" y="160" font-size="32" font-weight="700" fill="#101726">1. Shorten</text>
+   <text x="112" y="200">Paste a URL</text>
+  </g>
+  <g class="step s2">
+   <rect x="309" y="1" width="222" height="230" rx="20" fill="#ffffff" stroke="#cbd6e6" stroke-width="2"/>
+   <g transform="translate(386 34) scale(1.2)" fill="none" stroke="#b32639" stroke-width="5">
+    <path d="m28 3 23 8v17c0 14-10 23-23 28C15 51 5 42 5 28V11Z"/>
+    <path class="redraw" pathLength="1" d="m18 29 8 8 13-15"/>
+   </g>
+   <text x="420" y="160" font-size="32" font-weight="700" fill="#101726">2. Check</text>
+   <text x="420" y="200">At every click</text>
+  </g>
+  <g class="step s3">
+   <rect x="617" y="1" width="222" height="230" rx="20" fill="#ffffff" stroke="#cbd6e6" stroke-width="2"/>
+   <g transform="translate(728 68)" fill="none" stroke="#b32639" stroke-width="6">
+    <path d="M4-30h-24q-10 0-10 10v40q0 10 10 10H4"/>
+    <path class="nudge" d="M-10 0h42M18-14 32 0 18 14"/>
+   </g>
+   <text x="728" y="160" font-size="32" font-weight="700" fill="#101726">3. Go</text>
+   <text x="728" y="200">Click counted</text>
+  </g>
+ </g>
+</svg>
