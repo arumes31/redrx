@@ -134,7 +134,7 @@ The supplied Compose files pass these settings from `.env` to the container. The
 | **Privacy & SEO** | `ENABLE_CONSENT_BANNER` | `false` | Ask visitors for consent before recording anonymous click analytics. |
 | **Privacy & SEO** | `HONOR_DO_NOT_TRACK` | `true` | Skip click analytics whenever the browser sends `DNT: 1`. |
 | **Privacy & SEO** | `CLICK_RETENTION_DAYS` | `0` | Delete click analytics older than this many days (checked at boot and daily). `0` keeps them until their link is deleted. |
-| **Privacy & SEO** | `EXPIRED_LINK_RETENTION_DAYS` | `30` | Delete links created without an account this many days after they expired, with their clicks (checked at boot and daily). `0` keeps them. Links of an account stay until their owner deletes them. |
+| **Privacy & SEO** | `EXPIRED_LINK_RETENTION_DAYS` | `30` | Delete links created without an account this many days after they expired, with their clicks (checked at boot and daily). `0`, or a value that is not a number, keeps them. Links of an account are not deleted for being expired. |
 | **Privacy & SEO** | `ANONYMIZE_LOGS` | `false` | When true, masks client IP addresses in logs. |
 | **Privacy & SEO** | `ENABLE_SEO` | `false` | Enables search engine optimization tags, canonical URLs, and meta headers. |
 | **Privacy & SEO** | `SEO_DOMAIN` | `redrx.eu` | Primary domain name rendered in SEO canonical metadata. |
@@ -180,6 +180,9 @@ internet shares the handful of buckets belonging to the edge servers.
   visitors can bypass Cloudflare's own protection.
 - If Cloudflare connects to redrx without another proxy, list its ranges in
   `TRUSTED_PROXIES`.
+- If there is another hop with a public address between Cloudflare and redrx,
+  such as a load balancer, list it in `TRUSTED_PROXIES`. Otherwise it counts as
+  the visitor, and all visitors share one rate limit.
 
 Rate limits use the same syntax as before (`"200 per day;50 per hour"`, `"10 per minute"`, `"5/hour"`). `RATELIMIT_STORAGE_URL` accepts `memory://` or a `redis://` URL; when Redis is configured it also backs the GeoIP lookup cache. If Redis is unreachable at boot the service logs a warning and falls back to in-memory limiting rather than refusing to start, and if it becomes unreachable later each request is counted in memory on that replica, so the limits stay in force (per replica) instead of switching off.
 
@@ -198,7 +201,7 @@ docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$P
 docker compose stop app && docker compose cp app:/app/db ./redrx-db-backup && docker compose start app
 ```
 
-With the published image, upgrade with `docker compose pull && docker compose up -d app`. For a local build, update the checkout and run `docker compose up -d --build web`; its service is called `web`, not `app`, in the backup commands as well. When a release changes the Compose file, take over the new one too. To stay on one build, pin the image to a `sha-<full commit>` tag or, once there are releases, to a version tag.
+With the published image, upgrade with `docker compose pull && docker compose up -d app`. For a local build, update the checkout and run `docker compose up -d --build web`; its service is called `web`, not `app`, in the backup commands as well. When a release changes the Compose file, take over the new one too, and start it without `--no-deps`: the application needs `db-role` to have run. Links created without an account are deleted for good `EXPIRED_LINK_RETENTION_DAYS` days after they expired; set it to `0` before the upgrade to keep them. Compose files from before December 25, 2026 do not take that setting from `.env`, so add it to the application's `environment` there. To stay on one build, pin the image to a `sha-<full commit>` tag or, once there are releases, to a version tag.
 
 The application container runs as UID/GID `10001:10001`; it does not support
 `PUID` or `PGID` overrides. A bind mount hides the ownership prepared in the

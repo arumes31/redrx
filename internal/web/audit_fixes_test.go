@@ -367,6 +367,15 @@ func TestExportListsTheUsersLinks(t *testing.T) {
 		!strings.HasPrefix(body, "Short Code,Long URL,Clicks,Created At,Last Accessed,Expires At\nEXPRT1,'=cmd(),0,") {
 		t.Errorf("export = %d %q\n%s", rec.Code, rec.Header().Get("Content-Type"), body)
 	}
+
+	// Nothing has been sent when the first query fails, so that gets an error page.
+	db.Close()
+	req := httptest.NewRequest(http.MethodGet, "/export-links", nil)
+	rec = httptest.NewRecorder()
+	srv.handleExportLinks(rec, req.WithContext(context.WithValue(req.Context(), ctxUser, alice)))
+	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" {
+		t.Errorf("export without a database = %d %v, want an error page", rec.Code, rec.Header())
+	}
 }
 
 // TestBrokenOffResponseDoesNotLookComplete: an export that fails half way must

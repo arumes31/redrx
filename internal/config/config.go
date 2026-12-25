@@ -231,6 +231,13 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("determine working directory: %w", err)
 	}
 
+	expiredLinkDays := 30
+	if v := os.Getenv("EXPIRED_LINK_RETENTION_DAYS"); v != "" {
+		// Unlike elsewhere, a value that is not a number does not mean the default:
+		// that would delete links the operator may have wanted to keep.
+		expiredLinkDays = max(envInt("EXPIRED_LINK_RETENTION_DAYS", 0), 0)
+	}
+
 	c := &Config{
 		Debug:         envBool("FLASK_DEBUG", false) || envBool("REDRX_DEBUG", false),
 		MaxUploadSize: 1 * 1024 * 1024,
@@ -260,7 +267,7 @@ func Load() (*Config, error) {
 		AnonymousPoWDifficulty: envInt("ANONYMOUS_POW_DIFFICULTY", 16),
 		ClickRetentionDays:     max(envInt("CLICK_RETENTION_DAYS", 0), 0),
 
-		ExpiredLinkRetentionDays: max(envInt("EXPIRED_LINK_RETENTION_DAYS", 30), 0),
+		ExpiredLinkRetentionDays: expiredLinkDays,
 
 		SEODomain: env("SEO_DOMAIN", "redrx.eu"),
 
@@ -426,27 +433,29 @@ func (c *Config) ClientIPFromForwarded(peer, xff, cfConnectingIP string) string 
 	hop, rest := peer, xff
 	for range maxForwardedHops {
 		ip := net.ParseIP(hop)
-		switch {
-		case ip == nil:
-			// A malformed hop means the chain cannot be reasoned about; fall
-			// back to the peer rather than trusting a guess.
-			return ""
-		case visitor != "" && inRanges(ip, cloudflareRanges):
+		if ip == nil {
+			break
+		}
+		cloudflare := c.UseCloudflare && inRanges(ip, cloudflareRanges)
+		if cloudflare && visitor != "" {
 			return visitor
-		case hop != peer && !inRanges(ip, c.TrustedProxies) &&
-			(!c.UseCloudflare || !inRanges(ip, cloudflareRanges)):
+		}
+		// Cloudflare's visitors have public addresses, so a private one is another
+		// hop of the operator's, such as a tunnel in front of nginx.
+		internal := visitor != "" && (ip.IsPrivate() || ip.IsLoopback())
+		if hop != peer && !cloudflare && !internal && !inRanges(ip, c.TrustedProxies) {
 			return hop
 		}
 		if rest == "" {
-			// Only trusted hops, so nothing says that Cloudflare was bypassed. A
-			// Cloudflare Tunnel looks like this with TRUSTED_PROXIES=*, and so
-			// does a proxy that sends no X-Forwarded-For.
-			return visitor
+			break
 		}
 		i := strings.LastIndexByte(rest, ',')
 		hop, rest = strings.TrimSpace(rest[i+1:]), rest[:max(i, 0)]
 	}
-	return ""
+	// Only the operator's hops, so nothing says that Cloudflare was bypassed. A
+	// Cloudflare Tunnel looks like this with TRUSTED_PROXIES=*, and so does a proxy
+	// that sends no X-Forwarded-For.
+	return visitor
 }
 
 // CanonicalHost strips any scheme from BaseDomain, leaving just host[:port].
