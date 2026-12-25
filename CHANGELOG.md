@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to Redrx are recorded here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases will follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+There is no tagged release yet. This list covers the main changes since the rewrite in Go in July 2026.
+
+## [Unreleased]
+
+### Added
+
+- Container images for `linux/arm64`, an `edge` tag for builds of `main`, version tags for releases, and build-provenance attestations.
+- Password change, account deletion and "Log out everywhere" in the security settings (#280, #316).
+- `CLICK_RETENTION_DAYS` deletes old click records (#316).
+- `RATELIMIT_LOGIN_ACCOUNT` limits login attempts per account (#280), and `RATELIMIT_LINK_PASSWORD` limits password attempts per link (#316).
+- `METRICS_TOKEN` protects `/metrics` with a bearer token (#280).
+- Audit log records for logins and account changes (#316).
+
+### Changed
+
+- API keys are stored as hashes and shown once. Existing keys keep working (#280).
+- New API keys and changes to two-factor login need the current password (#298).
+- The Compose files start Redis with a password, so `REDIS_PASSWORD` is now required (#280).
+- `/metrics` answers `403` unless `METRICS_TOKEN` or `METRICS_PUBLIC=true` is set (#298).
+- Published placeholder values for `SECRET_KEY` are refused. `ALLOW_WEAK_SECRET_KEY=true` allows them during a migration (#280).
+- Session cookies now carry a revocable id. Older cookies are rejected, so everyone logs in once more after the upgrade (#289).
+- Analytics keep only the host name of a referrer (#316).
+
+### Fixed
+
+- The default phishing feed uses the current phish.co.za download. The old address returned 404, so the list was never refreshed (#327).
+- `docker-compose.ghcr.yml` no longer pins an image digest that was removed from the registry.
+- The Compose files pass every documented application setting from `.env` to the container, including `TRUSTED_PROXIES` and `DISABLE_REGISTRATION`.
+- Rate limits stay in force in memory when Redis fails at runtime (#280).
+
+### Security
+
+- The published image is the one that was scanned, for both architectures. Before, CI compiled it a second time after the scan.
+- Logging out revokes the session on the server, so a copied cookie stops working (#289).
+- Only canonical local paths are accepted as redirect targets after login (#289).
+- Access to a password-protected link ends when its password changes or its code is reused (#289).
+- Host names are compared with the blocklist in the form a browser uses (#289).
+
+[Unreleased]: https://github.com/arumes31/redrx/commits/main
