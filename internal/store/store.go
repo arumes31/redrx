@@ -115,7 +115,7 @@ func withSQLiteSettings(dsn string) string {
 		name = ":memory:"
 	}
 	// The driver prefers these short names to _busy_timeout and _foreign_keys, and
-	// the first of two equal names, so the URL cannot switch the settings off.
+	// the first of two equal names, so no spelling of them in the URL wins.
 	dsn = name + "?_timeout=5000&_fk=1"
 	if query != "" {
 		dsn += "&" + query

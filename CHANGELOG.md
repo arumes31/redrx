@@ -41,7 +41,7 @@ There is no tagged release yet. This list covers the main changes since the rewr
 
 ### Security
 
-- Images for both architectures are scanned before anything is published, and the publishing build reuses the cached layers of the scanned build. Before, CI compiled the image a second time after the scan.
+- Images for both architectures are scanned before anything is published. The publishing build reuses the cached layers of the scanned build; CI does not compare the two results.
 - The PostgreSQL driver (pgx 5.14.0) fixes three published vulnerabilities. A `DATABASE_URL` with `sslmode=verify-ca` and no root certificate now checks the host name as well, and PostgreSQL 14 is no longer supported.
 - More published example values for `SECRET_KEY` are refused, among them the text `$(openssl rand -hex 32)`.
 - Two-factor setup can only be finished in the session that started it, within ten minutes.
