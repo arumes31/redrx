@@ -2,7 +2,7 @@ package ratelimit
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -28,7 +28,8 @@ const (
 func NewRedisBackend(url string) (*RedisBackend, error) {
 	opts, err := redis.ParseURL(url)
 	if err != nil {
-		return nil, fmt.Errorf("ratelimit: parse redis url: %w", err)
+		// The parser quotes the URL, password included, so its error is dropped.
+		return nil, errors.New("ratelimit: invalid redis url; reserved characters in the password must be percent-encoded")
 	}
 	opts.DialTimeout = dialTimeout
 	opts.ReadTimeout = readTimeout

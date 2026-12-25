@@ -105,7 +105,8 @@ func parseURL(raw string) (driver, dsn string, d Dialect, err error) {
 	case strings.HasPrefix(raw, "postgresql://"), strings.HasPrefix(raw, "postgres://"):
 		return "pgx", withConnectTimeout(raw), Postgres, nil
 	default:
-		return "", "", 0, fmt.Errorf("store: unsupported DATABASE_URL scheme in %q", raw)
+		// The URL may hold a password, so the error does not repeat it.
+		return "", "", 0, errors.New("store: DATABASE_URL must start with postgresql:// or sqlite:///")
 	}
 }
 

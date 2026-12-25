@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,5 +85,15 @@ func TestURLByShortCodeRejectsNulByte(t *testing.T) {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("URLByShortCode(%q) = %v, want ErrNotFound", code, err)
 		}
+	}
+}
+
+func TestUnsupportedDatabaseURLErrorHidesPassword(t *testing.T) {
+	_, _, _, err := parseURL("mysql://redrx:hunter2@db/redrx")
+	if err == nil {
+		t.Fatal("an unsupported scheme was accepted")
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error repeats the password: %v", err)
 	}
 }

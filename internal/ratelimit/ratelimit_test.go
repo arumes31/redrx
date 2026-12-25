@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,5 +122,15 @@ func TestBackendOutageFallsBackToMemory(t *testing.T) {
 	}
 	if res := l.Allow(ctx, "login", "1.2.3.4", rules); res.Allowed {
 		t.Error("the 3rd request was allowed while the backend was down; the limiter failed open")
+	}
+}
+
+func TestInvalidRedisURLErrorHidesPassword(t *testing.T) {
+	_, err := NewRedisBackend("redis://:hunter2/x@redis:6379")
+	if err == nil {
+		t.Fatal("a URL with an unescaped slash in the password was accepted")
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error repeats the password: %v", err)
 	}
 }
