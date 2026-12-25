@@ -11,6 +11,9 @@
 db/
 temp/
 graphify-out/
+# trivy-action puts its 2 GB database here in CI. Copied into the build, it made
+# the push compile again instead of publishing the layers that were just scanned.
+.cache/
 venv/
 __pycache__/
 *.db

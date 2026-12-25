@@ -1,7 +1,9 @@
-# syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # ---- build ----
-FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
+# Runs on the builder's own platform and cross-compiles, so building for another
+# architecture does not run the Go compiler under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 
 WORKDIR /src
 
@@ -13,13 +15,17 @@ COPY . .
 
 # CGO is off because the SQLite driver is pure Go, which keeps the runtime image
 # free of libc and lets the binary run on any base.
-ENV CGO_ENABLED=0 GOOS=linux
+ENV CGO_ENABLED=0
+ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /out/redrx ./cmd/redrx
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/redrx ./cmd/redrx
 
 # ---- runtime ----
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+
+# Links the GHCR package to this repository, also for images built by hand.
+LABEL org.opencontainers.image.source=https://github.com/arumes31/redrx
 
 # ca-certificates is needed to fetch the phishing blocklists over HTTPS;
 # tzdata so timestamps render correctly outside UTC.
