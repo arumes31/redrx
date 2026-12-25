@@ -1,0 +1,8 @@
+{
+  "name": "redrx-minify",
+  "description": "Pins the JavaScript minifier of the publish job, with every package it depends on.",
+  "private": true,
+  "devDependencies": {
+    "terser": "5.51.4"
+  }
+}

@@ -18,10 +18,12 @@ updates:
           - "minor"
           - "patch"
 
-  # Keeps the SHA pins in .github/workflows current — Dependabot rewrites both
-  # the SHA and the trailing version comment.
+  # Keeps the SHA pins in .github/workflows and the local action current —
+  # Dependabot rewrites both the SHA and the trailing version comment.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-go"
     schedule:
       interval: "daily"
     labels:
@@ -34,6 +36,14 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # The JavaScript minifier of the publish job.
+  - package-ecosystem: "npm"
+    directory: "/.github/terser"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
 
   - package-ecosystem: "docker"
     directory: "/"

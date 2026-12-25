@@ -10,8 +10,8 @@ To run Redrx from source, see [Go without Docker](README.md#installation) in the
 2. Make the change and add a test for any behaviour change. `internal/web/hardening_test.go` is a good model for a handler test, and `internal/web/handlers_security.go` for a handler that re-authenticates before a sensitive change.
 3. When you add or change a setting, update `example.env` and [docs/reference.md](docs/reference.md). Update the README when the change is significant, and add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 4. Run the checks under [Testing](#testing).
-5. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) must be green, and so must **CodeQL**, which does not run when only documentation changes.
-6. Merging to `main` runs **Build and Publish Image**: tests, a Trivy gate, then a push to `ghcr.io/arumes31/redrx`.
+5. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) must be green, and so must **CodeQL**. When only documentation changes, just the secret scan runs.
+6. Merging to `main` runs **Security Analysis** again. When all of it passes, its last job scans the image for both architectures and pushes it to `ghcr.io/arumes31/redrx`. A merge that only changes documentation publishes nothing.
 
 Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:`, `feat:`, `docs:`, `chore(deps):`.
 
