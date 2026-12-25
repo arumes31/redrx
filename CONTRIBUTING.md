@@ -11,7 +11,7 @@ To run Redrx from source, see [Go without Docker](README.md#installation) in the
 3. When you add or change a setting, update `example.env` and [docs/reference.md](docs/reference.md). Update the README when the change is significant, and add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 4. Run the checks under [Testing](#testing).
 5. Open a pull request. **Security Analysis** (build, tests with the race detector, lint, gosec, govulncheck, dependency, licence, secret and image scans) must be green, and so must **CodeQL**. When only documentation changes, just the secret scan runs.
-6. Merging to `main` runs **Security Analysis** again. When all of it passes, its last job scans the image for both architectures and pushes it to `ghcr.io/arumes31/redrx`. A merge that only changes documentation publishes nothing.
+6. Merging to `main` runs **Security Analysis** again. When all of it passes, its last job scans the image for both architectures and pushes it to `ghcr.io/arumes31/redrx`. A merge that only changes documentation is skipped, unless the commit before it was never published.
 
 Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:`, `feat:`, `docs:`, `chore(deps):`.
 
