@@ -15,9 +15,9 @@ import (
 	// md5 and sha1 are here to *verify* hashes Werkzeug wrote years ago, not to
 	// create new ones: GeneratePasswordHash only ever emits scrypt. Dropping
 	// them would lock out any account still on a legacy digest.
-	"crypto/md5" // #nosec G501
+	"crypto/md5" // #nosec G501 -- verifies legacy hashes only, see above
 	"crypto/rand"
-	"crypto/sha1" // #nosec G505
+	"crypto/sha1" // #nosec G505 -- verifies legacy hashes only, see above
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
