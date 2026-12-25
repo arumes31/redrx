@@ -455,19 +455,27 @@ func TestPlaceholderSecretKeyRejectedInProduction(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("REDRX_DEBUG", "false")
 	t.Setenv("BASE_DOMAIN", "links.example.org")
-	t.Setenv("SECRET_KEY", "your-production-cryptographic-secret")
 
-	if _, err := Load(); err == nil {
-		t.Fatal("Load accepted a documented placeholder SECRET_KEY in production mode")
-	} else if !strings.Contains(err.Error(), "SECRET_KEY") {
-		t.Errorf("error = %v, want it to name SECRET_KEY", err)
-	}
+	for _, secret := range []string{
+		"your-production-cryptographic-secret",
+		"$(openssl rand -hex 32)",
+		"your_secret_key_here",
+		"dev-secret-key-change-in-prod",
+	} {
+		t.Setenv("SECRET_KEY", secret)
+		t.Setenv("ALLOW_WEAK_SECRET_KEY", "")
+		if _, err := Load(); err == nil {
+			t.Errorf("Load accepted the published SECRET_KEY %q in production mode", secret)
+		} else if !strings.Contains(err.Error(), "SECRET_KEY") {
+			t.Errorf("error = %v, want it to name SECRET_KEY", err)
+		}
 
-	// The explicit escape hatch lets an existing deployment boot while it plans
-	// a rotation (which invalidates stored TOTP secrets).
-	t.Setenv("ALLOW_WEAK_SECRET_KEY", "true")
-	if _, err := Load(); err != nil {
-		t.Errorf("Load with ALLOW_WEAK_SECRET_KEY: %v", err)
+		// The explicit escape hatch lets an existing deployment boot while it plans
+		// a rotation (which invalidates stored TOTP secrets).
+		t.Setenv("ALLOW_WEAK_SECRET_KEY", "true")
+		if _, err := Load(); err != nil {
+			t.Errorf("Load(%q) with ALLOW_WEAK_SECRET_KEY: %v", secret, err)
+		}
 	}
 }
 

@@ -184,6 +184,10 @@ const minSecretKeyLen = 32
 var placeholderSecrets = []string{
 	"dev-secret-key-do-not-use-in-production",
 	"your-production-cryptographic-secret",
+	// Compose does not run commands in .env, so this example became the key.
+	"$(openssl rand -hex 32)",
+	"your_secret_key_here",
+	"dev-secret-key-change-in-prod",
 	"dev-secret",
 	"secret",
 	"changeme",
