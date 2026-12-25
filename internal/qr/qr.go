@@ -177,6 +177,10 @@ func parseColor(s string, def color.RGBA) color.RGBA {
 // contain it. Reading the header first keeps the allocation bounded.
 const maxLogoPixels = 4 << 20 // 4M pixels, e.g. 2048x2048
 
+// maxLogoSide bounds each side as well: scaling needs memory in proportion to
+// the logo's height, whatever its width.
+const maxLogoSide = 4096
+
 // DecodeLogo reads an uploaded image for use as a QR overlay.
 func DecodeLogo(data []byte) (image.Image, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
@@ -185,6 +189,10 @@ func DecodeLogo(data []byte) (image.Image, error) {
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, fmt.Errorf("qr: logo has no dimensions")
+	}
+	if cfg.Width > maxLogoSide || cfg.Height > maxLogoSide {
+		return nil, fmt.Errorf("qr: logo is %dx%d, over the limit of %d pixels a side",
+			cfg.Width, cfg.Height, maxLogoSide)
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > maxLogoPixels {
 		return nil, fmt.Errorf("qr: logo is %dx%d, over the %d pixel limit",
