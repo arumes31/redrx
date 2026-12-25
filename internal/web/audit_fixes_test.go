@@ -373,7 +373,8 @@ func TestExportListsTheUsersLinks(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/export-links", nil)
 	rec = httptest.NewRecorder()
 	srv.handleExportLinks(rec, req.WithContext(context.WithValue(req.Context(), ctxUser, alice)))
-	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" {
+	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" ||
+		!strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Errorf("export without a database = %d %v, want an error page", rec.Code, rec.Header())
 	}
 }

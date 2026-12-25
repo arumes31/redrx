@@ -175,14 +175,18 @@ internet shares the handful of buckets belonging to the edge servers.
   (`proxy_add_x_forwarded_for` in nginx). Without that header, or with
   `TRUSTED_PROXIES=*`, redrx cannot tell who bypassed Cloudflare and believes
   `CF-Connecting-IP` from everyone who can reach the proxy.
+- It also believes the header from visitors whom the proxy sees under a private
+  address, because a Cloudflare Tunnel looks the same. That covers your local
+  network, and everyone if a NAT in front of the proxy hides their addresses.
 - Let the server accept web traffic from
   [Cloudflare's addresses](https://www.cloudflare.com/ips/) only. Otherwise
   visitors can bypass Cloudflare's own protection.
 - If Cloudflare connects to redrx without another proxy, list its ranges in
   `TRUSTED_PROXIES`.
-- If there is another hop with a public address between Cloudflare and redrx,
-  such as a load balancer, list it in `TRUSTED_PROXIES`. Otherwise it counts as
-  the visitor, and all visitors share one rate limit.
+- List every other hop between Cloudflare and redrx in `TRUSTED_PROXIES`, such as
+  a load balancer or a tunnel reached through Tailscale. Otherwise it counts as
+  the visitor, and all visitors share one rate limit. Hops in
+  `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` work without that.
 
 Rate limits use the same syntax as before (`"200 per day;50 per hour"`, `"10 per minute"`, `"5/hour"`). `RATELIMIT_STORAGE_URL` accepts `memory://` or a `redis://` URL; when Redis is configured it also backs the GeoIP lookup cache. If Redis is unreachable at boot the service logs a warning and falls back to in-memory limiting rather than refusing to start, and if it becomes unreachable later each request is counted in memory on that replica, so the limits stay in force (per replica) instead of switching off.
 

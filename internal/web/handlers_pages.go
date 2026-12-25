@@ -787,6 +787,7 @@ func (s *Server) handleExportLinks(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 		w.Header().Del("Content-Disposition")
+		w.Header().Del("Content-Type")
 		s.renderError(w, r, http.StatusInternalServerError)
 		return
 	}
