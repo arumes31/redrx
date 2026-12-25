@@ -30,6 +30,32 @@ services:
       - RATELIMIT_CREATE=${RATELIMIT_CREATE:-10 per minute}
       - RATELIMIT_LINK_PASSWORD=${RATELIMIT_LINK_PASSWORD:-1000 per hour}
       - RATELIMIT_REDIRECT=${RATELIMIT_REDIRECT:-100 per minute}
+      # Passed on only when .env sets them; otherwise the application's own
+      # defaults apply. example.env explains each one.
+      - ALLOW_WEAK_SECRET_KEY
+      - SHORT_CODE_LENGTH
+      - EXPIRY_HOURS
+      - DEFAULT_QR_COLOR
+      - DEFAULT_QR_BACKGROUND
+      - BLOCKED_DOMAINS
+      - ENABLE_PHISHING_CHECK
+      - PHISHING_CHECK_INTERVAL
+      - PHISHING_LIST_URLS
+      - ENABLE_AUTO_REMOVE_PHISHING
+      - PHISHING_REMOVE_INTERVAL
+      - DISABLE_ANONYMOUS_CREATE
+      - DISABLE_REGISTRATION
+      - ENABLE_SEO
+      - SEO_DOMAIN
+      - RATELIMIT_API
+      - RATELIMIT_AUTH
+      - RATELIMIT_LOGIN
+      - RATELIMIT_LOGIN_ACCOUNT
+      - RATELIMIT_REGISTER
+      - TRUSTED_PROXIES
+      - USE_CLOUDFLARE
+      - METRICS_TOKEN
+      - METRICS_PUBLIC
     depends_on:
       db:
         condition: service_healthy
