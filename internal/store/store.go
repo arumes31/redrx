@@ -76,30 +76,15 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
 
-	db := &DB{DB: sqlDB, dialect: dialect}
-
-	if dialect == SQLite {
-		for _, pragma := range []string{
-			"PRAGMA journal_mode=WAL",
-			"PRAGMA busy_timeout=5000",
-			"PRAGMA foreign_keys=ON",
-		} {
-			if _, err := db.ExecContext(ctx, pragma); err != nil {
-				db.Close()
-				return nil, fmt.Errorf("apply %q: %w", pragma, err)
-			}
-		}
-	}
-
-	return db, nil
+	return &DB{DB: sqlDB, dialect: dialect}, nil
 }
 
 func parseURL(raw string) (driver, dsn string, d Dialect, err error) {
 	switch {
 	case strings.HasPrefix(raw, "sqlite:///"):
-		return "sqlite", strings.TrimPrefix(raw, "sqlite:///"), SQLite, nil
+		return "sqlite", withSQLiteSettings(strings.TrimPrefix(raw, "sqlite:///")), SQLite, nil
 	case strings.HasPrefix(raw, "sqlite://"):
-		return "sqlite", strings.TrimPrefix(raw, "sqlite://"), SQLite, nil
+		return "sqlite", withSQLiteSettings(strings.TrimPrefix(raw, "sqlite://")), SQLite, nil
 	case strings.HasPrefix(raw, "postgresql+psycopg2://"):
 		return "pgx", withConnectTimeout("postgresql://" + strings.TrimPrefix(raw, "postgresql+psycopg2://")), Postgres, nil
 	case strings.HasPrefix(raw, "postgresql://"), strings.HasPrefix(raw, "postgres://"):
@@ -108,6 +93,23 @@ func parseURL(raw string) (driver, dsn string, d Dialect, err error) {
 		// The URL may hold a password, so the error does not repeat it.
 		return "", "", 0, errors.New("store: DATABASE_URL must start with postgresql:// or sqlite:///")
 	}
+}
+
+// withSQLiteSettings puts the connection settings in the DSN, so the driver
+// applies them to every connection it opens. Running them once after Open is
+// not enough: the driver discards a connection whose query was interrupted, and
+// its replacement would neither enforce foreign keys nor wait for locks.
+func withSQLiteSettings(dsn string) string {
+	if dsn == "" {
+		// SQLAlchemy's spelling of an in-memory database. The driver does not
+		// parse parameters without a name in front of them.
+		dsn = ":memory:"
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep + "_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=1"
 }
 
 // withConnectTimeout ensures the Postgres DSN caps how long establishing a
